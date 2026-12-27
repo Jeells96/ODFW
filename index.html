@@ -10,233 +10,372 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Hunt Planner">
-<meta name="theme-color" content="#20362a">
+<meta name="theme-color" content="#fbf9f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#181f1a" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// Decided before first paint: is this the installed app, or a browser tab?
+// The app only runs installed (owner's call); a tab gets the install screen.
+// beforeinstallprompt can fire before the main script exists, so stash it.
+(function(){
+  var m=function(q){try{return matchMedia(q).matches}catch(e){return false}};
+  var on=m('(display-mode: standalone)')||m('(display-mode: fullscreen)')||m('(display-mode: minimal-ui)')||navigator.standalone===true||document.referrer.indexOf('android-app://')===0;
+  document.documentElement.classList.toggle('installed',on);
+  addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__bip=e;});
+})();
+</script>
+
 <link rel="apple-touch-startup-image" href="icon-512.png">
 <!-- xlsx (~900 KB) and pdf.js (~330 KB) are only ever used by the admin file
      upload parsers, so they are loaded on demand from handleFile() rather than
      blocking first paint for the 99% of visits that just read hunt data. -->
 <style>
+/* ── Tokens ────────────────────────────────────────────────────────────────
+   Names are historical (--gold is the accent, --card2 an inset surface):
+   thousands of inline styles in the script reference them, so the names stay
+   and the values change. Light is "field notebook" — paper, ink, blaze
+   orange — which also reads far better in direct sun than a dark UI. Dark
+   follows the phone's setting for use before first light. */
 :root{
-  --bg:#141d17; --card:#1d2a21; --card2:#243428; --line:#3a4c3e;
-  --text:#f3ecdc; --dim:#b9c4b0; --gold:#d9a54e;
-  --good:#93cba3; --goodbg:#1f3627; --warn:#e2b45f; --warnbg:#37301c;
-  --luck:#c9b8a0; --luckbg:#2b2a22; --bad:#dd8f75; --badbg:#3a251e;
+  color-scheme:light dark;
+  --bg:#f2eee4; --card:#fbf9f3; --card2:#ebe5d7; --line:#d8cfbd;
+  --text:#1d241e; --dim:#62695e; --gold:#b4491a; --onaccent:#fff;
+  --good:#2b6a3c; --goodbg:#e2ece0; --warn:#8b5a08; --warnbg:#f5ead0;
+  --luck:#5f5240; --luckbg:#ece5d6; --bad:#a3341d; --badbg:#f5e0d8;
+  --segon:#fbf9f3; --bar:rgba(251,249,243,.92); --shadow:0 1px 0 rgba(29,36,30,.04),0 1px 3px rgba(29,36,30,.06);
+  --mono:ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;
+  --display:ui-serif,'New York','Iowan Old Style','Palatino Linotype',Georgia,serif;
+  --r:10px;
 }
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111612; --card:#181f1a; --card2:#202922; --line:#303c33;
+  --text:#ebe5d6; --dim:#9fa799; --gold:#ec8a52; --onaccent:#1a120c;
+  --good:#8cc69b; --goodbg:#1b2c20; --warn:#deb05c; --warnbg:#302818;
+  --luck:#c6b59c; --luckbg:#282620; --bad:#e58e76; --badbg:#36211b;
+  --segon:#33403a; --bar:rgba(24,31,26,.92); --shadow:none;
+}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-/* 118.75% of the browser's own base size (19px at the 16px default) rather than
-   a hard 19px, so anyone who has bumped their font size in Settings for
-   readability actually gets it. */
-html{font-size:118.75%}
-html{background:#20362a}
-:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,'Segoe UI',Roboto,sans-serif;line-height:1.5;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
-.serif{font-family:'Iowan Old Style','Palatino Linotype',Georgia,serif}
-.wrap{max-width:620px;margin:0 auto;padding:0 14px}
+/* 17px is iOS's own body size. On Apple devices -apple-system-body goes further
+   and follows the phone's Text Size setting, so a family member who has
+   bumped it up in Settings gets bigger text here too. */
+html{font-size:106.25%;background:var(--bg)}
+@supports (font:-apple-system-body){html{font:-apple-system-body}}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.45;
+  padding-bottom:calc(72px + env(safe-area-inset-bottom));-webkit-font-smoothing:antialiased}
+.serif{font-family:var(--display)}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
 button{font-family:inherit;color:inherit;cursor:pointer}
 a{color:var(--gold)}
+.i{width:1.15em;height:1.15em;flex:0 0 auto;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.i.fill{fill:currentColor}
 
-/* header */
-header{background:linear-gradient(180deg,#20362a,#182720);border-bottom:2px solid var(--gold);padding:calc(14px + env(safe-area-inset-top)) 0 12px}
-.hrow{display:flex;align-items:center;gap:12px}
-.roundel{width:46px;height:46px;border:2px solid var(--gold);border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-size:13px;color:var(--gold);letter-spacing:.5px;flex-shrink:0}
-h1{font-size:1.35rem;margin:0;font-weight:700}
-.hsub{font-size:.72rem;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;margin-top:2px}
-.ver{font-size:.65rem;color:var(--dim);border:1px solid var(--line);padding:1px 6px;border-radius:4px;vertical-align:middle;margin-left:6px}
+/* header: one compact bar, not a masthead */
+header{position:sticky;top:0;z-index:40;background:var(--bar);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);
+  border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 0 8px}
+.hrow{display:flex;align-items:center;gap:10px;min-height:40px}
+.brand{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px}
+h1{font-family:var(--display);font-size:1.2rem;font-weight:600;margin:0;letter-spacing:-.01em}
+.hsub{font-size:.72rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ver{font-size:.62rem;color:var(--dim);font-family:var(--mono);opacity:.75}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:none;background:none;color:var(--text);border-radius:50%;font-size:1.3rem;flex-shrink:0}
+.iconbtn:active{background:var(--card2)}
 
-/* sync note */
-.syncnote{font-size:.85rem;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.refreshbtn{flex-shrink:0;min-height:38px;padding:6px 14px;font-size:.85rem;font-weight:700;background:var(--card2);border:1.5px solid var(--gold);border-radius:9px;color:var(--gold);white-space:nowrap}
-.refreshbtn:active{background:var(--gold);color:#1c2418}
-.syncnote.ok{color:var(--good)} .syncnote.new{color:var(--gold)} .syncnote.err{color:var(--bad)}
+/* sync note: only speaks up when there's something to say */
+.syncnote{font-size:.8rem;padding:8px 16px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.syncnote.ok{display:none}
+.syncnote.new{color:var(--good);background:var(--goodbg)} .syncnote.err{color:var(--bad);background:var(--badbg)}
+.refreshbtn{flex-shrink:0;min-height:36px;padding:4px 12px;font-size:.8rem;font-weight:600;background:transparent;border:1px solid currentColor;border-radius:999px;color:inherit;white-space:nowrap}
 
 /* generic */
-.page{display:none;padding-top:16px}
+.page{display:none;padding-top:12px}
 .page.active{display:block}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
-.pbody{padding:16px}
-.ptitle{font-size:1.05rem;font-weight:700;margin:0 0 6px}
-.help{font-size:.85rem;color:var(--dim);margin:4px 0 0}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:10px 20px;font-size:1rem;font-weight:600;background:var(--card2);border:1.5px solid var(--line);border-radius:12px}
-.btn.primary{background:var(--gold);border-color:var(--gold);color:#1c2418}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px;overflow:hidden;box-shadow:var(--shadow)}
+.pbody{padding:14px 16px}
+.ptitle{font-family:var(--display);font-size:1.12rem;font-weight:600;margin:0 0 4px}
+.help{font-size:.82rem;color:var(--dim);margin:4px 0 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 18px;font-size:.95rem;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:var(--onaccent)}
 .btn.danger{background:transparent;border-color:var(--bad);color:var(--bad);min-height:44px;font-size:.85rem}
-.btn:active{opacity:.75}
+.btn:active{opacity:.7}
 
-/* points steppers */
-/* Two steppers side by side need 2x182px plus gutters — more than a 360px
-   phone has. The buttons had no flex-shrink:0 while .step-val was pinned by
-   min-width, so the whole deficit came out of the two tap targets and they
-   collapsed to ~17-35px. Stack the steppers instead of shrinking them: below
-   420px one per row, where each has the full width and the 56px targets hold. */
-.pts-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+/* points steppers (stack below 420px — two 182px rows don't fit a 360px phone) */
+.pts-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (max-width:420px){ .pts-grid{grid-template-columns:1fr} }
-.stepper{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
-.stepper .lbl{font-size:.85rem;color:var(--dim);margin-bottom:6px}
-.step-row{display:flex;align-items:center;justify-content:center;gap:6px}
-.step-btn{flex:0 0 auto;width:56px;height:56px;min-width:56px;font-size:1.7rem;font-weight:700;background:var(--card);border:1.5px solid var(--line);border-radius:12px;line-height:1}
-.step-val{min-width:58px;font-size:1.9rem;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
+.stepper{background:var(--card2);border-radius:var(--r);padding:10px;text-align:center}
+.stepper .lbl{font-size:.8rem;color:var(--dim);margin-bottom:6px}
+.step-row{display:flex;align-items:center;justify-content:center;gap:8px}
+.step-btn{flex:0 0 auto;width:52px;height:52px;min-width:52px;font-size:1.5rem;font-weight:500;background:var(--card);border:1px solid var(--line);border-radius:50%;line-height:1}
+.step-val{min-width:56px;font-size:1.9rem;font-weight:600;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .pts-summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.pts-summary .txt{font-size:1rem}
-.pts-summary strong{color:var(--gold)}
-.linkbtn{background:none;border:none;color:var(--gold);font-size:.95rem;text-decoration:underline;padding:10px 4px}
+.pts-summary .txt{font-size:.95rem}
+.pts-summary strong{font-weight:600}
+.linkbtn{background:none;border:none;color:var(--gold);font-size:.9rem;font-weight:600;padding:10px 4px;min-height:44px}
 
 /* filters */
-.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
-.seg button{min-height:56px;font-size:1.05rem;font-weight:700;background:var(--card2);border:1.5px solid var(--line);border-radius:12px}
-.seg button.on{background:var(--gold);border-color:var(--gold);color:#1c2418}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;background:var(--card2);border-radius:var(--r);margin-bottom:10px}
+.seg button{min-height:40px;font-size:.92rem;font-weight:600;background:none;border:none;border-radius:8px;color:var(--dim)}
+.seg button.on{background:var(--segon);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-select,input[type=search],input[type=number]{width:100%;min-height:54px;font-size:1rem;background:var(--card2);color:var(--text);border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;font-family:inherit}
-.field label{display:block;font-size:.8rem;color:var(--dim);margin-bottom:4px}
-.chkrow{display:flex;align-items:center;gap:12px;background:var(--card2);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:6px}
-.chkrow input{width:26px;height:26px;accent-color:var(--gold);flex-shrink:0}
-.chkrow span{font-size:.95rem}
-.count{font-size:.85rem;color:var(--dim);margin:12px 2px}
+select,input[type=search],input[type=number],input[type=text]{width:100%;min-height:46px;font-size:1rem;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;font-family:inherit}
+select{-webkit-appearance:none;appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.field label{display:block;font-size:.78rem;color:var(--dim);margin-bottom:4px}
+.chkrow{display:flex;align-items:center;gap:12px;padding:11px 0;margin:0;border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
+.chkrow input{width:22px;height:22px;accent-color:var(--gold);flex-shrink:0}
+.chkrow span{font-size:.93rem}
+.count{font-size:.78rem;color:var(--dim);margin:10px 2px 8px}
+.searchbox{position:relative;margin-bottom:10px}
+.searchbox .i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
+.searchbox input{padding-left:38px;background:var(--card2);border-color:transparent}
+.toolrow{display:flex;gap:8px;align-items:center}
+.toolrow select{flex:1;min-height:40px;font-size:.88rem;background-color:var(--card2);border-color:transparent}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;font-size:.88rem;font-weight:600;background:var(--card2);border:none;border-radius:var(--r);white-space:nowrap}
+.pill .badge[hidden]{display:none}
+.pill .badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--gold);color:var(--onaccent);font-size:.7rem}
+.askrow{display:flex;gap:8px;margin-top:10px}
+.askrow input{flex:1;min-height:42px;font-size:.92rem;background:var(--card2);border-color:transparent}
+.askrow .btn{min-height:42px;padding:0 16px}
 
-/* hunt cards */
-.card{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left:7px solid var(--line);border-radius:12px;padding:15px 15px 13px;margin-bottom:12px;display:block}
-.synchg{border-left-color:var(--gold);transition:background .12s}
-.synchg:active{background:#243528}
-.card.v-yes{border-left-color:var(--good)} .card.v-soon{border-left-color:var(--warn)}
-.card.v-luck{border-left-color:var(--luck)} .card.v-no{border-left-color:var(--bad)}
-.crow1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.cid{font-size:1.3rem;font-weight:800;color:var(--gold);font-family:Georgia,serif}
-.cname{font-size:1.02rem;font-weight:600;flex:1;min-width:0}
-.cstar{font-size:1.5rem;background:none;border:none;color:var(--dim);padding:2px 8px;line-height:1;flex-shrink:0}
+/* hunt cards — a field-guide entry, not a stack of boxes */
+.card{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px 12px;margin-bottom:10px;display:block;box-shadow:var(--shadow);position:relative}
+.synchg{border-left:3px solid var(--gold)}
+.synchg:active{background:var(--card2)}
+.crow1{display:flex;align-items:baseline;gap:10px}
+.cid{font-family:var(--mono);font-size:1rem;font-weight:600;color:var(--gold);letter-spacing:-.01em;flex-shrink:0}
+.cname{font-family:var(--display);font-size:1.12rem;font-weight:600;flex:1;min-width:0;line-height:1.25}
+.cstar{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:-12px -12px -8px 0;font-size:1.25rem;background:none;border:none;color:var(--dim);flex-shrink:0;border-radius:50%}
 .cstar.on{color:var(--gold)}
-.chips{margin:4px 0 8px}
-.chip{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:6px;background:var(--card2);border:1px solid var(--line);color:var(--dim);margin-right:6px;margin-bottom:4px}
-.chip.sp{background:var(--warnbg);border-color:var(--gold);color:var(--gold)}
-.detailbtn{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;margin-top:11px;font-size:.95rem;font-weight:700;background:var(--card2);border:1.5px solid var(--gold);border-radius:10px;color:var(--gold)}
-.verdict{font-size:1rem;font-weight:700;margin:2px 0 10px}
+.chips{margin:2px 0 10px;font-size:.8rem;color:var(--dim)}
+.chip{display:inline;font-size:inherit;font-weight:400;letter-spacing:0;text-transform:none;padding:0;background:none;border:none;color:var(--dim);margin:0}
+.chip+.chip::before{content:" · "}
+.chip.sp{color:var(--gold);font-weight:600}
+.verdict{display:flex;gap:8px;align-items:baseline;font-size:.93rem;font-weight:600;margin:0 0 12px;line-height:1.35}
+.verdict::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto;transform:translateY(-1px)}
 .v-yes .verdict{color:var(--good)} .v-soon .verdict{color:var(--warn)}
 .v-luck .verdict{color:var(--luck)} .v-no .verdict{color:var(--bad)}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.stat{background:var(--card2);border-radius:10px;padding:8px 6px;text-align:center}
-.stat .n{font-size:1.25rem;font-weight:800;font-variant-numeric:tabular-nums}
-.stat .l{font-size:.68rem;color:var(--dim);margin-top:1px;line-height:1.25}
-.csize{font-size:.88rem;color:var(--text);margin-top:11px;padding:7px 10px;background:var(--card2);border-radius:8px;border-left:3px solid var(--gold)}
-.csize strong{color:var(--gold)} .csize.dim{color:var(--dim);border-left-color:var(--line)}
-.hselrow{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
-.hsel{min-height:46px;padding:6px 14px;font-size:.9rem;font-weight:700;background:var(--card2);border:1.5px solid var(--line);border-radius:10px;color:var(--dim)}
-.hsel.on{background:var(--gold);border-color:var(--gold);color:#1c2418}
-.cseason{font-size:.88rem;color:var(--text);margin-top:10px;padding:7px 10px;background:var(--card2);border-radius:8px}
-.cseason strong{color:var(--gold)}
-.ctrend{font-size:.83rem;color:var(--dim);margin-top:9px}
-.cwhy{font-size:.8rem;color:var(--dim);margin-top:8px;font-style:italic;opacity:.9}
-/* AI coverage bar: one stacked strip showing answered / queued / failed / not
-   asked, so "what's done and what's left" is one glance rather than arithmetic. */
-.aibar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--card2);border:1px solid var(--line);margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 -16px;padding:0 6px}
+.stat{padding:10px 10px 9px;text-align:left}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat .n{font-family:var(--mono);font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat .l{font-size:.7rem;color:var(--dim);margin-top:3px;line-height:1.25}
+.csize,.cseason,.cburn,.ctrend,.cwhy{display:flex;gap:7px;align-items:baseline;font-size:.84rem;margin-top:9px;line-height:1.4;padding:0;background:none;border:none}
+.csize{color:var(--text)} .csize strong{font-weight:600} .csize.dim{color:var(--dim)}
+.cseason{color:var(--text)} .cseason strong{font-weight:600}
+.cburn{color:var(--warn)}
+.ctrend{color:var(--dim)} .ctrend.harder{color:var(--warn)} .ctrend.easier{color:var(--good)}
+.cwhy{color:var(--dim);font-style:italic}
+.csize .i,.cseason .i,.cburn .i,.ctrend .i{color:inherit;opacity:.85;transform:translateY(.12em)}
+.detailbtn{display:flex;align-items:center;justify-content:flex-end;gap:4px;width:100%;min-height:40px;margin-top:6px;margin-bottom:-6px;padding:0;font-size:.85rem;font-weight:600;background:none;border:none;color:var(--gold)}
+.hselrow{display:flex;gap:2px;padding:2px;background:var(--card2);border-radius:var(--r);margin-bottom:10px;flex-wrap:wrap}
+.hsel{flex:1;min-height:40px;padding:4px 12px;font-size:.88rem;font-weight:600;background:none;border:none;border-radius:8px;color:var(--dim)}
+.hsel.on{background:var(--segon);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.aibar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--card2);margin-top:6px}
 .aibar>div{height:100%}
-.aikey{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;font-size:.74rem;color:var(--dim)}
+.aikey{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px;font-size:.74rem;color:var(--dim)}
 .aikey span{display:flex;align-items:center;gap:5px}
-.aikey i{width:10px;height:10px;border-radius:3px;display:inline-block;flex:0 0 auto}
-#promptBody textarea{width:100%;font-size:.9rem;line-height:1.5;padding:10px;border-radius:10px;
-  background:var(--card2);border:1.5px solid var(--line);color:var(--text);font-family:inherit}
+.aikey i{width:9px;height:9px;border-radius:2px;display:inline-block;flex:0 0 auto}
+#promptBody textarea{width:100%;font-size:.92rem;line-height:1.5;padding:10px 12px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);color:var(--text);font-family:inherit}
 #promptBody input[type=text]{width:100%}
-.ctrend.harder{color:var(--warn)} .ctrend.easier{color:var(--good)}
-.empty{padding:36px 16px;text-align:center;color:var(--dim);font-size:1rem;line-height:1.6}
+.empty{padding:40px 20px;text-align:center;color:var(--dim);font-size:.95rem;line-height:1.6}
 
 /* application plan */
-.slotlbl{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--gold);margin:12px 0 5px}
-.slotempty{background:var(--card2);border:1px dashed var(--line);border-radius:10px;padding:11px 12px;font-size:.88rem;color:var(--dim)}
-.planrow{display:flex;gap:10px;align-items:flex-start;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:6px}
-.plancost{font-size:.8rem;color:var(--warn);margin-top:4px}
-.plankeep{font-size:.8rem;color:var(--good);margin-top:4px}
-.planodds{margin-top:12px;padding:11px 13px;background:var(--goodbg);color:var(--good);border-radius:10px;font-size:.92rem}
+.slotlbl{font-size:.78rem;font-weight:600;color:var(--dim);margin:14px 0 6px}
+.slotempty{border:1px dashed var(--line);border-radius:var(--r);padding:12px 14px;font-size:.86rem;color:var(--dim)}
+.planrow{display:flex;gap:10px;align-items:flex-start;background:var(--card2);border-radius:var(--r);padding:11px 12px;margin-bottom:6px}
+.plancost{font-size:.78rem;color:var(--warn);margin-top:3px}
+.plankeep{font-size:.78rem;color:var(--good);margin-top:3px}
+.planodds{margin-top:12px;padding:11px 13px;background:var(--goodbg);color:var(--good);border-radius:var(--r);font-size:.9rem}
 .planrow .bmini{white-space:nowrap}
-/* the point-burn warning on cards */
-.cburn{font-size:.85rem;color:var(--warn);margin-top:9px;padding:7px 10px;background:var(--warnbg);border-radius:8px}
-/* detail sheet */
+
+/* sheets */
 .sheet{display:none;position:fixed;inset:0;background:var(--bg);z-index:60;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .sheet.open{display:block}
-.shead{position:sticky;top:0;background:#20362a;border-bottom:2px solid var(--gold);padding:calc(12px + env(safe-area-inset-top)) 14px 12px;display:flex;align-items:center;gap:10px;z-index:2}
+.shead{position:sticky;top:0;background:var(--bar);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 8px 8px 16px;display:flex;align-items:center;gap:8px;z-index:2}
 .shead .t{flex:1;min-width:0}
-.shead h2{font-size:1.15rem;margin:0;font-family:Georgia,serif}
-.shead .sub{font-size:.8rem;color:var(--dim)}
-.closebtn{min-height:52px;min-width:92px;font-size:1rem;font-weight:700;background:var(--card2);border:1.5px solid var(--line);border-radius:12px}
-.sbody{padding:16px 14px calc(40px + env(safe-area-inset-bottom));max-width:620px;margin:0 auto}
-.callout{border-radius:12px;padding:14px 16px;font-size:1.02rem;font-weight:600;margin-bottom:16px;border:1px solid var(--line)}
+.shead h2{font-family:var(--display);font-size:1.12rem;font-weight:600;margin:0;line-height:1.25}
+.shead .sub{font-size:.76rem;color:var(--dim)}
+.closebtn{min-height:44px;min-width:64px;padding:0 12px;font-size:.95rem;font-weight:600;background:none;border:none;color:var(--gold)}
+.sbody{padding:16px 16px calc(40px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+.callout{border-radius:var(--r);padding:12px 14px;font-size:.95rem;font-weight:500;margin-bottom:16px;line-height:1.45}
 .callout.v-yes{background:var(--goodbg);color:var(--good)} .callout.v-soon{background:var(--warnbg);color:var(--warn)}
 .callout.v-luck{background:var(--luckbg);color:var(--luck)} .callout.v-no{background:var(--badbg);color:var(--bad)}
-.sec{margin-bottom:20px}
-.sec h3{font-size:.85rem;letter-spacing:.1em;text-transform:uppercase;color:var(--gold);border-bottom:1px solid var(--line);padding-bottom:6px;margin:0 0 10px}
-/* Same treatment as .sec h3, for headings that aren't inside a .sec block.
-   Four places used this class with no rule behind it, so they rendered as
-   plain body text and the sections ran together with nothing dividing them. */
-.sechead{font-size:.85rem;letter-spacing:.1em;text-transform:uppercase;color:var(--gold);border-bottom:1px solid var(--line);padding-bottom:6px;margin:0 0 10px;font-weight:700}
-.plain{font-size:.97rem;margin:0 0 10px}
-.kvg{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.kv{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.kv .k{font-size:.75rem;color:var(--dim)}
-.kv .v{font-size:1.2rem;font-weight:800;font-variant-numeric:tabular-nums}
-table.simple{width:100%;border-collapse:collapse;font-size:.92rem}
-table.simple th{text-align:left;font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);padding:7px 8px;border-bottom:1px solid var(--line)}
-table.simple td{padding:9px 8px;border-bottom:1px solid var(--card2);font-variant-numeric:tabular-nums}
-table.simple tr.hl td{background:var(--goodbg);color:var(--good);font-weight:700}
-.bar{height:9px;background:var(--card2);border-radius:5px;overflow:hidden;margin-top:4px}
+.sec{margin-bottom:24px}
+.sec h3,.sechead{font-family:var(--display);font-size:1.06rem;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);border:none;padding:0;margin:0 0 8px}
+.plain{font-size:.95rem;margin:0 0 10px}
+.kvg{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.kv{background:var(--card);padding:10px 12px}
+.kv .k{font-size:.74rem;color:var(--dim)}
+.kv .v{font-size:1.12rem;font-weight:600;font-variant-numeric:tabular-nums}
+table.simple{width:100%;border-collapse:collapse;font-size:.88rem}
+table.simple th{text-align:left;font-size:.72rem;font-weight:600;color:var(--dim);padding:7px 8px;border-bottom:1px solid var(--line)}
+table.simple td{padding:8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+table.simple tr.hl td{background:var(--goodbg);color:var(--good);font-weight:600}
+.bar{height:8px;background:var(--card2);border-radius:4px;overflow:hidden;margin-top:4px}
 .barf{height:100%;background:var(--good)}
-.trendline{display:flex;align-items:flex-end;gap:5px;height:88px;margin:18px 0 6px}
+.trendline{display:flex;align-items:flex-end;gap:6px;height:88px;margin:18px 0 6px}
 .tcol{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
-.tbar{width:100%;max-width:44px;background:var(--gold);border-radius:4px 4px 0 0;min-height:3px}
-.tbar.pred{background:transparent;border:2px dashed var(--gold);border-bottom:none}
-.tyr{font-size:.68rem;color:var(--dim)}
-.tval{font-size:.75rem;font-weight:700}
+.tbar{width:100%;max-width:40px;background:var(--gold);border-radius:3px 3px 0 0;min-height:3px;opacity:.85}
+.tbar.pred{background:transparent;border:1.5px dashed var(--gold);border-bottom:none}
+.tyr{font-size:.68rem;color:var(--dim);font-family:var(--mono)}
+.tval{font-size:.74rem;font-weight:600;font-family:var(--mono)}
 
-/* tabs */
-.tabbar{position:fixed;left:0;right:0;bottom:0;background:#1a2820;border-top:2px solid var(--gold);display:grid;grid-template-columns:repeat(4,1fr);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
-.tab{min-height:64px;background:none;border:none;font-size:1rem;font-weight:700;color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-.tab .ic{font-size:1.25rem;line-height:1}
+/* tab bar */
+.tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--bar);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);
+  border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
+.tab{min-height:54px;background:none;border:none;font-size:.66rem;font-weight:600;color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
+.tab .i{width:24px;height:24px}
 .tab.on{color:var(--gold)}
 
 /* admin */
-.stepnum{display:inline-flex;width:34px;height:34px;border-radius:50%;background:var(--gold);color:#1c2418;font-weight:800;align-items:center;justify-content:center;margin-right:10px;flex-shrink:0}
-.steph{display:flex;align-items:center;font-size:1.05rem;font-weight:700;margin-bottom:8px}
-.srcbtn{display:flex;align-items:center;justify-content:center;min-height:58px;font-size:.95rem;font-weight:700;background:var(--card2);border:1.5px solid var(--gold);border-radius:12px;color:var(--gold);text-decoration:none;text-align:center;padding:8px}
-.srcgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.upzone{display:block;background:var(--card2);border:2px dashed var(--line);border-radius:12px;padding:16px 12px;text-align:center;margin-bottom:10px}
+.stepnum{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--text);color:var(--bg);font-weight:600;font-family:var(--mono);font-size:.85rem;align-items:center;justify-content:center;margin-right:10px;flex-shrink:0}
+.steph{display:flex;align-items:center;font-size:1rem;font-weight:600;margin-bottom:8px}
+.srcbtn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;font-size:.9rem;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:var(--r);color:var(--gold);text-decoration:none;text-align:center;padding:8px}
+.srcgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.upzone{display:block;background:var(--card2);border:1.5px dashed var(--line);border-radius:var(--r);padding:16px 12px;text-align:center;margin-bottom:10px}
 .upzone input{display:none}
-.upzone .uzl{font-size:.98rem;font-weight:700}
-.upzone .uzh{font-size:.78rem;color:var(--dim);margin-top:2px}
-.upzone .uzf{font-size:.8rem;color:var(--good);margin-top:5px;word-break:break-all}
+.upzone .uzl{font-size:.95rem;font-weight:600}
+.upzone .uzh{font-size:.76rem;color:var(--dim);margin-top:2px}
+.upzone .uzf{font-size:.78rem;color:var(--good);margin-top:5px;word-break:break-all}
 .upzone.hf{border-style:solid;border-color:var(--good)}
-.yrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid var(--card2);flex-wrap:wrap}
-.yrl{font-size:1.15rem;font-weight:800;font-family:Georgia,serif}
-.yrm{font-size:.8rem;color:var(--dim)}
-.bmini{min-height:44px;padding:6px 12px;font-size:.82rem;font-weight:600;background:var(--card2);border:1px solid var(--line);border-radius:10px}
+.yrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.yrl{font-size:1.05rem;font-weight:600;font-family:var(--mono)}
+.yrm{font-size:.78rem;color:var(--dim)}
+.bmini{min-height:44px;padding:6px 12px;font-size:.82rem;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:8px}
 .bmini.dan{border-color:var(--bad);color:var(--bad)}
-.statusline{font-size:.9rem;padding:8px 0;border-bottom:1px solid var(--card2)}
+.statusline{font-size:.88rem;padding:9px 0;border-bottom:1px solid var(--line)}
 .statusline:last-child{border-bottom:none}
-.banner{display:flex;gap:10px;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:.9rem;margin-bottom:14px}
-.banner.ok{border-color:var(--good);color:var(--good)}
-.banner.err{border-color:var(--bad);color:var(--bad)}
+.banner{display:flex;gap:10px;align-items:center;background:var(--card2);border-radius:var(--r);padding:11px 14px;font-size:.88rem;margin-bottom:14px}
+.banner.ok{background:var(--goodbg);color:var(--good)}
+.banner.err{background:var(--badbg);color:var(--bad)}
 .spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--gold);border-radius:50%;animation:sp 1s linear infinite;flex-shrink:0}
 @keyframes sp{to{transform:rotate(360deg)}}
 
 /* footer, toast, confirm */
-footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim)}
-.toast{position:fixed;left:50%;transform:translateX(-50%) translateY(20px);bottom:calc(96px + env(safe-area-inset-bottom));background:#0e150f;border:1px solid var(--gold);color:var(--text);border-radius:12px;padding:12px 20px;font-size:.95rem;opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:88vw}
+footer{padding:28px 16px 20px;text-align:center;font-size:.74rem;color:var(--dim)}
+.toast{position:fixed;left:50%;transform:translateX(-50%) translateY(16px);bottom:calc(84px + env(safe-area-inset-bottom));background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:.88rem;font-weight:500;opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.toast.err{border-color:var(--bad)}
-.cbackdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:80;align-items:center;justify-content:center;padding:20px}
+.toast.err{background:var(--bad);color:#fff}
+.cbackdrop{display:none;position:fixed;inset:0;background:rgba(10,14,11,.5);z-index:80;align-items:center;justify-content:center;padding:20px}
 .cbackdrop.open{display:flex}
-.cbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;max-width:380px;width:100%}
-.cbox p{font-size:1rem;margin:0 0 16px}
+.cbox{background:var(--card);border-radius:14px;padding:20px;max-width:380px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.cbox p{font-size:.98rem;margin:0 0 16px}
 .cbtns{display:flex;gap:10px;justify-content:flex-end}
+
+/* install gate + first-launch notification question — full-screen, quiet */
+.gate{position:fixed;inset:0;z-index:200;background:var(--bg);overflow-y:auto;display:flex;flex-direction:column;
+  padding:calc(28px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom))}
+.gate[hidden]{display:none}
+.gate-in{max-width:420px;width:100%;margin:auto}
+.gate .appicon{width:72px;height:72px;border-radius:17px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:block;margin-bottom:22px}
+.gate h2{font-family:var(--display);font-size:1.7rem;font-weight:600;line-height:1.15;margin:0 0 10px;letter-spacing:-.01em}
+.gate p{color:var(--dim);font-size:.98rem;margin:0 0 20px}
+.steps{list-style:none;padding:0;margin:0 0 24px;counter-reset:s}
+.steps li{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);counter-increment:s;font-size:.95rem}
+.steps li::before{content:counter(s);font-family:var(--mono);font-size:.8rem;font-weight:600;width:24px;height:24px;border-radius:50%;background:var(--text);color:var(--bg);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;margin-top:1px}
+.steps .i{color:var(--gold);width:1.25em;height:1.25em}
+.gate .btn{width:100%}
+.gate .fine{font-size:.78rem;color:var(--dim);margin-top:14px;text-align:center}
+.switch{position:relative;width:51px;height:31px;flex:0 0 auto;-webkit-appearance:none;appearance:none;background:var(--line);border-radius:31px;transition:background .2s;cursor:pointer;margin:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s}
+.switch:checked{background:var(--good)}
+.switch:checked::after{transform:translateX(20px)}
+.setrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.setrow:last-child{border-bottom:none}
+.setrow .t{flex:1;min-width:0}
+.setrow .t b{display:block;font-weight:600;font-size:.95rem}
+.setrow .t span{display:block;font-size:.8rem;color:var(--dim)}
+
+
+/* not installed: only the install screen (and toasts) exist */
+html:not(.installed) body>*:not(#installGate):not(svg):not(script):not(.toast){display:none!important}
+html.installed #installGate{display:none}
+.gateicon{width:64px;height:64px;border-radius:16px;background:var(--warnbg);color:var(--gold);display:flex;align-items:center;justify-content:center;margin-bottom:22px}
+.gateicon .i{width:32px;height:32px}
+.ticks{list-style:none;padding:0;margin:0 0 26px}
+.ticks li{position:relative;padding:10px 0 10px 28px;border-bottom:1px solid var(--line);font-size:.95rem}
+.ticks li::before{content:"";position:absolute;left:4px;top:17px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.btn.ghost{background:none;border-color:transparent;color:var(--dim);margin-top:6px}
+#pushAdmin .keybox{width:100%;font-family:var(--mono);font-size:.8rem;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);word-break:break-all;resize:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media (max-width:380px){.stats{grid-template-columns:1fr 1fr}.fgrid{grid-template-columns:1fr}.srcgrid{grid-template-columns:1fr}}
+@media (max-width:380px){.fgrid{grid-template-columns:1fr}.srcgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 
+<!-- One icon set, drawn as line icons on a 24px grid. These replace the mix of
+     emoji (⚙ ◎ ♥ 📖 🗺 ⚠ ⭐) that rendered differently on every phone and made the
+     app look assembled rather than designed. Use with ic('name') in script. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.5 2.2 2.6-.6.6 2.6 2.5 1-.9 2.5 1.8 2-1.8 2 .9 2.5-2.5 1-.6 2.6-2.6-.6L12 21.2l-1.5-2.2-2.6.6-.6-2.6-2.5-1 .9-2.5-1.8-2 1.8-2-.9-2.5 2.5-1 .6-2.6 2.6.6z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 3 1.1-6.1-4.5-4.2 6.1-.8z"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5.5c3-1.2 6-1 9 .8v13.5c-3-1.8-6-2-9-.8zM21 5.5c-3-1.2-6-1-9 .8v13.5c3-1.8 6-2 9-.8z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6.5l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.5v13M15 6.5v13"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.8L2.8 19.5h18.4zM12 10v4.3M12 16.9v.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 5.5l6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M8.5 9.5H6v11h12v-11h-2.5M12 3v12M8.5 6.5L12 3l3.5 3.5"/></symbol>
+  <symbol id="i-addsq" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 16.5l6-6 4 4 8-8M15 6.5h6v6"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3.5 15.5l12-12 5 5-12 12zM8 11l2 2M11 8l2 2M14 5l2 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4.5v5h-5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.5v13M15 5.5v13"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5l11 7-11 7z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v5.5H4.5V7H10"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5l3.5 3.5L8.5 19zM13 7.5l3.5 3.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.8 5.2L19 10.5l-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+</svg>
+<!-- Install screen. Shown instead of the app in a browser tab (see the head
+     script); the steps are filled in per platform by renderInstallGate(). -->
+<div class="gate" id="installGate" role="dialog" aria-modal="true" aria-labelledby="igTitle">
+  <div class="gate-in">
+    <img class="appicon" src="apple-touch-icon.png" alt="" width="72" height="72">
+    <h2 id="igTitle">Add Hunt Planner to your home screen</h2>
+    <p>It runs as an app from there and works with no signal.</p>
+    <div id="igBody"></div>
+  </div>
+</div>
+
+<!-- Asked once, on the first launch of the installed app. Our own screen comes
+     first so the system prompt only appears for someone who said yes — a "No"
+     to iOS's own prompt can't be asked again; it has to be undone in Settings. -->
+<div class="gate" id="notifAsk" role="dialog" aria-modal="true" aria-labelledby="naTitle" hidden>
+  <div class="gate-in">
+    <div class="gateicon"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></div>
+    <h2 id="naTitle">Want a heads-up?</h2>
+    <p>A few a year, nothing else:</p>
+    <ul class="ticks">
+      <li>May 15 application deadline</li>
+      <li>New ODFW data</li>
+      <li>Answers for hunts you've saved</li>
+    </ul>
+    <button class="btn primary" id="naYes">Turn on notifications</button>
+    <button class="btn ghost" id="naNo">Not now</button>
+    <p class="fine">You can change this anytime in Settings.</p>
+  </div>
+</div>
+
 <header><div class="wrap"><div class="hrow">
-  <div class="roundel">ODFW</div>
-  <div style="flex:1;min-width:0"><h1 class="serif">Oregon Hunt Planner <span class="ver">v7.18</span></h1>
-  <div class="hsub">Deer &amp; Elk · Draw Odds &amp; Harvest</div></div>
-  <button id="gearBtn" aria-label="Settings" style="background:none;border:1.5px solid var(--line);border-radius:10px;width:46px;height:46px;color:var(--dim);font-size:1.4rem;flex-shrink:0;line-height:1">⚙</button>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.19</span></div>
+  <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
 <div class="syncnote" id="syncNote">Loading hunt data…</div>
-<div id="deadline" style="display:none;padding:11px 14px;font-size:.92rem;font-weight:700;background:var(--warnbg);color:var(--warn);border-bottom:1px solid var(--line)"></div>
+<div id="deadline" style="display:none;padding:9px 16px;font-size:.84rem;font-weight:600;background:var(--warnbg);color:var(--warn);border-bottom:1px solid var(--line)"></div>
 
 <main class="wrap">
 
@@ -245,39 +384,19 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
 
   <div class="panel" id="ptsPanel"><div class="pbody" id="ptsBody"></div></div>
 
-  <div class="panel"><div class="pbody">
-    <div class="seg" id="spSeg">
-      <button data-sp="all">All</button><button data-sp="deer">Deer</button><button data-sp="elk">Elk</button>
-    </div>
-    <div class="fgrid">
-      <div class="field"><label>Weapon</label>
-        <select id="fWeapon"><option value="all">All weapons</option><option value="rifle">Rifle</option><option value="archery">Bow</option><option value="muzz">Muzzleloader</option><option value="youth">Youth</option></select></div>
-      <div class="field"><label>Sort by</label>
-        <select id="fSort"><option value="best">Suggested for me</option><option value="success">Highest success rate</option><option value="easy">Easiest to draw</option><option value="hard">Hardest to draw</option><option value="backup">Best backup (2nd choice)</option><option value="num">Hunt number</option></select></div>
-    </div>
-    <div class="fgrid">
-      <div class="field"><label>Search</label><input type="search" id="fSearch" placeholder="Hunt name or number"></div>
-      <div class="field"><label>Data year</label><select id="fYear"></select></div>
-    </div>
-    <label class="chkrow"><input type="checkbox" id="fCanDraw"><span>Only show hunts I can draw for sure this year</span></label>
-    <button class="chkrow" id="spBtn" style="width:100%;border-style:solid;background:var(--card2)">
-      <span style="font-weight:700">Hunt types shown ▾</span><span class="help" id="spSum" style="margin:0;text-align:right;flex:1"></span></button>
-    <div id="spPanel" style="display:none;padding:4px 2px 2px">
-      <label class="chkrow" style="margin-bottom:10px;border-color:var(--gold)"><input type="checkbox" id="spOnly"><span><strong>Only show these hunt types</strong> — hide all standard hunts</span></label>
-      <p class="help" style="margin:0 0 8px">Checked = shown in the list. Uncheck a type to hide those hunts:</p>
-      <div id="spChecks"></div>
-    </div>
-  </div></div>
-
-  <div class="panel"><div class="pbody">
-    <p class="ptitle">Ask about these hunts</p>
-    <p class="help" style="margin-bottom:8px">Answers come only from this app's own data — the same numbers on the cards below.</p>
-    <div style="display:flex;gap:8px">
-      <input type="search" id="qaInput" placeholder="e.g. Which elk hunts can I draw with 6 points?" style="flex:1">
-      <button class="btn" id="qaAsk" style="min-height:54px;flex:0 0 auto;border-color:var(--gold);color:var(--gold)">Ask</button>
-    </div>
-    <div id="qaOut"></div>
-  </div></div>
+  <div class="searchbox"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="fSearch" placeholder="Search by hunt name or number" aria-label="Search hunts"></div>
+  <div class="seg" id="spSeg" role="group" aria-label="Species">
+    <button data-sp="all">All</button><button data-sp="deer">Deer</button><button data-sp="elk">Elk</button>
+  </div>
+  <div class="toolrow">
+    <select id="fSort" aria-label="Sort hunts"><option value="best">Best for me</option><option value="success">Highest success</option><option value="easy">Easiest to draw</option><option value="hard">Hardest to draw</option><option value="backup">Best 2nd choice</option><option value="num">Hunt number</option></select>
+    <button class="pill" id="filtBtn" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>Filters<span class="badge" id="filtCount" hidden></span></button>
+  </div>
+  <div class="askrow">
+    <input type="search" id="qaInput" placeholder="Ask about these hunts" aria-label="Ask a question about these hunts">
+    <button class="btn" id="qaAsk">Ask</button>
+  </div>
+  <div id="qaOut"></div>
 
   <div class="count" id="rcount"></div>
   <div id="cards"></div>
@@ -287,13 +406,13 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
 <div class="page" data-page="premium">
   <div class="panel"><div class="pbody">
     <p class="ptitle">Premium hunts</p>
-    <p class="plain" style="font-size:.95rem">A bonus tag drawn purely at random — <strong>points don't matter</strong>. One tag per unit, extra on top of your regular tag. Apply by May 15.</p>
+    <p class="help" style="margin:0">Random draw, one tag per unit. Due May 15.</p>
   </div></div>
   <div style="padding:0 2px 10px">
     <div class="hselrow" id="premSpeciesRow">
-      <button class="hsel on" data-premsp="deer">Deer (L)</button>
-      <button class="hsel" data-premsp="elk">Elk (M)</button>
-      <button class="hsel" data-premsp="pronghorn">Pronghorn (N)</button>
+      <button class="hsel on" data-premsp="deer">Deer</button>
+      <button class="hsel" data-premsp="elk">Elk</button>
+      <button class="hsel" data-premsp="pronghorn">Pronghorn</button>
     </div>
     <select id="premSort" style="margin-bottom:8px">
       <option value="rec">Sort: Recommended for you</option>
@@ -315,17 +434,17 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
 <div class="page" data-page="synopsis">
   <div class="wrap">
     <div class="hselrow" style="margin-top:14px;margin-bottom:12px">
-      <button class="hsel on" id="synViewSyn">📖 Synopsis</button>
-      <button class="hsel" id="synViewData">🔗 Data sources</button>
+      <button class="hsel on" id="synViewSyn">Synopsis</button>
+      <button class="hsel" id="synViewData">Data sources</button>
     </div>
     <div id="synViewSynWrap">
       <div class="sechead">Big Game Synopsis</div>
-      <p class="help" style="margin-bottom:10px">ODFW's official regulations book. Yellow-highlighted text in the book marks changes from the prior year — when a new edition comes out, the app scans it automatically and lists every highlighted change here.</p>
+
       <div id="synBody"><div style="display:flex;justify-content:center;padding:30px"><div class="spin" style="width:26px;height:26px"></div></div></div>
     </div>
     <div id="synViewDataWrap" style="display:none">
       <div class="sechead">Data sources</div>
-      <p class="help" style="margin-bottom:12px">Every table the app pulls its numbers from — the exact ODFW pages fed to the auto-updater. Pick a year and tap through to verify anything by hand.</p>
+
       <div id="dataSourcesBody"></div>
     </div>
   </div>
@@ -333,6 +452,11 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
 
 <div class="page" data-page="admin">
   <button class="btn" id="adminBack" style="margin-bottom:14px">‹ Back to the app</button>
+
+  <div class="panel"><div class="pbody">
+    <p class="ptitle">Notifications</p>
+    <div id="pushAdmin" class="help">Checking…</div>
+  </div></div>
 
   <div class="panel"><div class="pbody">
     <p class="ptitle">Special requirement tags</p>
@@ -363,8 +487,8 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
     <div id="aiAdminCard" class="help">Checking…</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <button class="btn primary" id="btnAiBackfill" style="flex:1 1 100%">↻ Reload queue — re-ask every question</button>
-      <button class="btn" id="btnAiPrio" style="flex:1 1 100%;border-color:var(--gold);color:var(--gold)">⭐ Answer my saved hunts first</button>
-      <button class="btn" id="btnAiPause" style="flex:1;min-width:140px">⏸ Pause queue</button>
+      <button class="btn" id="btnAiPrio" style="flex:1 1 100%;border-color:var(--gold);color:var(--gold)">Answer my saved hunts first</button>
+      <button class="btn" id="btnAiPause" style="flex:1;min-width:140px">Pause queue</button>
       <button class="btn" id="btnAiFactcheck" style="flex:1;min-width:180px">Audit card data</button>
       <button class="btn" id="btnAiKick" style="flex:1;min-width:140px">Process queue now</button>
     </div>
@@ -443,17 +567,62 @@ footer{padding:28px 14px 20px;text-align:center;font-size:.75rem;color:var(--dim
 <!-- aria-selected, not just the .on class: which tab you're on was signalled
      by colour alone, so a screen reader read four interchangeable buttons. -->
 <nav class="tabbar" role="tablist" aria-label="Main sections">
-  <button class="tab on" role="tab" aria-selected="true" data-tab="hunts"><span class="ic" aria-hidden="true">◎</span>Hunts</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="premium"><span class="ic" aria-hidden="true">★</span>Premium</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="mylist"><span class="ic" aria-hidden="true">♥</span>My List</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="synopsis"><span class="ic" aria-hidden="true">📖</span>Synopsis/Data</button>
+  <button class="tab on" role="tab" aria-selected="true" data-tab="hunts"><svg class="i" aria-hidden="true"><use href="#i-target"/></svg>Hunts</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="premium"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg>Premium</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="mylist"><svg class="i" aria-hidden="true"><use href="#i-bookmark"/></svg>My List</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="synopsis"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg>Regs</button>
 </nav>
+
+<div class="sheet" id="filtSheet" role="dialog" aria-modal="true" aria-labelledby="filtTitle" aria-hidden="true">
+  <div class="shead"><div class="t"><h2 id="filtTitle">Filters</h2></div><button class="closebtn" id="filtClose">Done</button></div>
+  <div class="sbody">
+    <div class="fgrid">
+      <div class="field"><label for="fWeapon">Weapon</label>
+        <select id="fWeapon"><option value="all">Any</option><option value="rifle">Rifle</option><option value="archery">Bow</option><option value="muzz">Muzzleloader</option><option value="youth">Youth</option></select></div>
+      <div class="field"><label for="fYear">Season data</label><select id="fYear"></select></div>
+    </div>
+    <label class="setrow"><span class="t"><b>Sure tags only</b><span>Hide hunts your points can't draw outright</span></span><input type="checkbox" class="switch" id="fCanDraw"></label>
+    <button class="chkrow" id="spBtn"><span style="font-weight:600;flex:1">Hunt types</span><span class="help" id="spSum" style="margin:0;text-align:right"></span></button>
+    <div id="spPanel" style="display:none;padding:4px 0 2px">
+      <label class="chkrow"><input type="checkbox" id="spOnly"><span><strong>Only these types</strong> (hide standard hunts)</span></label>
+      <div id="spChecks"></div>
+    </div>
+    <button class="btn" id="filtReset" style="width:100%;margin-top:20px">Reset filters</button>
+  </div>
+</div>
+
+<div class="sheet" id="setSheet" role="dialog" aria-modal="true" aria-labelledby="setTitle" aria-hidden="true">
+  <div class="shead"><div class="t"><h2 id="setTitle">Settings</h2></div><button class="closebtn" id="setClose">Done</button></div>
+  <div class="sbody">
+    <div class="sec"><h3>Notifications</h3>
+      <div class="panel"><div class="pbody" style="padding-top:2px;padding-bottom:2px">
+        <label class="setrow"><span class="t"><b>Allow notifications</b><span id="nfStatus">Off</span></span><input type="checkbox" class="switch" id="nfMaster"></label>
+        <div id="nfCats">
+          <label class="setrow"><span class="t"><b>Application deadline</b><span>2 weeks out, 3 days out, and the last day</span></span><input type="checkbox" class="switch" data-nfcat="deadline"></label>
+          <label class="setrow"><span class="t"><b>New ODFW data</b><span>Draw odds, harvest results, regulation changes</span></span><input type="checkbox" class="switch" data-nfcat="data"></label>
+          <label class="setrow"><span class="t"><b>Answers for saved hunts</b><span>New research on hunts in My List</span></span><input type="checkbox" class="switch" data-nfcat="answers"></label>
+        </div>
+      </div></div>
+      <p class="help" id="nfHelp" style="margin-top:8px"></p>
+    </div>
+    <div class="sec"><h3>Your points</h3>
+      <div class="panel"><div class="pbody"><div class="pts-summary"><span class="txt" id="setPts"></span><button class="linkbtn" id="setPtsEdit">Edit</button></div></div></div>
+    </div>
+    <div class="sec"><h3>Owner</h3>
+      <div class="panel"><div class="pbody" style="padding:0 16px">
+        <button class="setrow" id="setOwner" style="width:100%;background:none;border:none;text-align:left;color:inherit">
+          <span class="t"><b>Owner tools</b><span>Uploads, AI research queue, data checks. PIN required.</span></span><svg class="i" aria-hidden="true" style="color:var(--dim)"><use href="#i-chev"/></svg></button>
+      </div></div>
+    </div>
+    <p class="help" style="text-align:center;margin-top:24px">Hunt Planner <span id="setVer"></span> · Built from public ODFW reports</p>
+  </div>
+</div>
 
 <!-- detail sheet -->
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle" aria-hidden="true">
   <div class="shead">
     <div class="t"><h2 id="shTitle">—</h2><div class="sub" id="shSub">—</div></div>
-    <button class="cstar" id="shStar" style="font-size:1.8rem" aria-label="Save to My List" aria-pressed="false">☆</button>
+    <button class="cstar" id="shStar" style="margin:0" aria-label="Save to My List" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg></button>
     <button class="closebtn" id="shClose">Close</button>
   </div>
   <div class="sbody" id="shBody"></div>
@@ -655,7 +824,9 @@ async function fbLoad(onYear) {
 const SK = 'odfw_v4';
 const PK = 'odfw_prefs_v3';
 const SEEN_K = 'odfw_lastseen_v1';
-const S = { years:{}, selectedYear:null, pendingYear:null };
+// yearPinned: the user deliberately picked an older season. Unpinned means
+// "always show the newest", which is what everyone wants by default.
+const S = { years:{}, selectedYear:null, pendingYear:null, yearPinned:false };
 const P = Object.assign({ deerPts:null, elkPts:null, sp:'all', wep:'all', sort:'best', canDraw:false, ptsSet:false, showYouth:false },
   JSON.parse(localStorage.getItem(PK)||'{}'));
 P.specialShow = Object.assign({youth:P.showYouth===true, spike:true, trad:true, whitetail:true, late:true, damage:true}, P.specialShow||{});
@@ -750,6 +921,9 @@ function applyHarvest(year) {
 
 // ─── UTILS ────────────────────────────────────────────────────────────────────
 const $  = s => document.querySelector(s);
+// Inline icon from the sprite at the top of <body>. Decorative by default; give
+// the surrounding control its own label.
+const ic = (name, cls) => '<svg class="i' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 const $$ = s => [...document.querySelectorAll(s)];
 const fmt  = n => (n==null||isNaN(n)) ? '—' : Number(n).toLocaleString();
 const fmtP = n => (n==null||isNaN(n)) ? '—' : Math.round(n)+'%';
@@ -1095,28 +1269,26 @@ function gradeReason(h) {
 function verdict(h) {
   const my = ptsFor(h), p = h.pts100, mo = myOdds(h, my);
   // No point tier at or below yours has any applicants on record. "Under 1%" was
-  // a guess dressed up as a fact; say it's a rough estimate instead.
+  // a guess dressed up as a fact; label the estimate as one instead.
   const est = mo === null ? estOdds(h, my) : null;
-  const odds = mo !== null ? 'about ' + fmtP(mo)
-    : est !== null ? 'roughly ' + fmtP(est) + ' (rough estimate — no record at your point level)'
-    : 'not on record at your point level';
-  // A quota that dropped to zero still appears in the draw report. Without this
-  // it read as "Luck-of-the-draw — anyone can win a tag", which is the opposite
-  // of the truth and could waste one of only three choices.
-  if (h.tags === 0) return {cls:'v-no', text:`No tags were issued for this hunt in ${S.selectedYear} — don't spend a choice on it unless ODFW brings it back.`};
+  const odds = mo !== null ? fmtP(mo) : est !== null ? '~' + fmtP(est) + ', est.' : 'no data at your points';
+  const s = n => n === 1 ? '' : 's';
+  // A quota cut to zero still appears in the draw report. Without this it read
+  // as a luck hunt anyone could win — and could waste one of three choices.
+  if (h.tags === 0) return {cls:'v-no', text:`No tags issued in ${S.selectedYear}. Skip it unless ODFW brings it back.`};
   if (my === null) {
-    if (p === null) return {cls:'v-luck', text:'Luck-of-the-draw hunt — anyone can win a tag.'};
-    return {cls:'v-luck', text:`Takes ${p} point${p===1?'':'s'} for a sure tag. Enter your points above to see where you stand.`};
+    if (p === null) return {cls:'v-luck', text:'Random draw. No points needed.'};
+    return {cls:'v-luck', text:`Sure tag at ${p} point${s(p)}. Add your points to compare.`};
   }
-  if (p !== null && my >= p) return {cls:'v-yes', text:'You have enough points — apply and this tag is yours.'};
+  if (p !== null && my >= p) return {cls:'v-yes', text:'Sure tag. You have the points.'};
   if (p === null) {
-    if (mo !== null && mo >= 20) return {cls:'v-luck', text:`Luck-of-the-draw — about a ${fmtP(mo)} chance for you.`};
-    return {cls:'v-luck', text:`Luck-of-the-draw — a long shot (${odds}).`};
+    if (mo !== null && mo >= 20) return {cls:'v-luck', text:`Random draw. About ${fmtP(mo)} for you.`};
+    return {cls:'v-luck', text:`Random draw. Long shot (${odds}).`};
   }
   const gap = p - my;
-  if (mo !== null && mo >= 50) return {cls:'v-soon', text:`Good chance this year — about ${fmtP(mo)}. A sure tag takes ${gap} more point${gap===1?'':'s'}.`};
-  if (gap <= 2) return {cls:'v-soon', text:`Close — about ${gap} more year${gap===1?'':'s'} of waiting for a sure tag. Your odds now: ${odds}.`};
-  return {cls:'v-no', text:`A long wait — about ${gap} more years of points for a sure tag. Your odds now: ${odds}.`};
+  if (mo !== null && mo >= 50) return {cls:'v-soon', text:`Good odds this year (${fmtP(mo)}). Sure tag in ${gap} more point${s(gap)}.`};
+  if (gap <= 2) return {cls:'v-soon', text:`Close. ${gap} more year${s(gap)} to a sure tag.`};
+  return {cls:'v-no', text:`Long wait. ${gap} more years to a sure tag.`};
 }
 
 // Multi-year trend for a hunt
@@ -1133,10 +1305,10 @@ function trendDataRaw(h) {
   const withPts = rows.filter(r => r.pts100 !== null);
   if (withPts.length >= 2) {
     const d = withPts[withPts.length-1].pts100 - withPts[0].pts100;
-    if (d >= 2)      { sentence = `Getting harder to draw — needed ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='harder'; }
-    else if (d === 1){ sentence = `Slowly getting harder — up 1 point since ${withPts[0].year}.`; dir='harder'; }
-    else if (d <= -1){ sentence = `Getting easier — needed ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='easier'; }
-    else             { sentence = `Steady — has taken about ${withPts[0].pts100} points since ${withPts[0].year}.`; }
+    if (d >= 2)      { sentence = `Getting harder. Took ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='harder'; }
+    else if (d === 1){ sentence = `Slowly getting harder, up 1 point since ${withPts[0].year}.`; dir='harder'; }
+    else if (d <= -1){ sentence = `Getting easier. Took ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='easier'; }
+    else             { sentence = `Steady at about ${withPts[0].pts100} points since ${withPts[0].year}.`; }
   }
   return { rows, sentence, dir };
 }
@@ -1408,13 +1580,13 @@ async function handleFile(target, file) {
       const parsed=parseChoicesXlsx(buf);
       yd.choices=Object.assign(yd.choices||{},parsed);
       yd.files[target]={name:file.name,loadedAt:Date.now(),count:Object.keys(parsed).length};
-      toast(`Choice data loaded for ${Object.keys(parsed).length} hunts ✓`);
+      toast(`Choice data loaded for ${Object.keys(parsed).length} hunts`);
       if(!S.selectedYear) S.selectedYear=year;
       saveLocal(); renderAll();
       banner('','Saving to cloud…',true);
       const ok1=await fbSaveChoices(year, yd.choices);
       fbSavePdfMeta(year, target, file.name, Object.keys(parsed).length);
-      banner(ok1?'ok':'err', ok1?'Saved to cloud ✓':'Cloud save failed', false);
+      banner(ok1?'ok':'err', ok1?'Saved to cloud':'Cloud save failed', false);
       return;
     }
     if (target==='elkPoints'||target==='deerPoints') {
@@ -1424,7 +1596,7 @@ async function handleFile(target, file) {
       yd.hunts.push(...hunts);
       yd.files[target] = {name:file.name,loadedAt:Date.now(),count:hunts.length};
       applyHarvest(year);
-      toast(`Loaded ${hunts.length} ${sp} hunts for ${year} ✓`);
+      toast(`Loaded ${hunts.length} ${sp} hunts for ${year}`);
     } else {
       const defaultK = target.startsWith('elk') ? 11 : 9;
       const harvest = ext==='pdf' ? await parsePdf(buf, defaultK) : parseHarvestXlsx(buf);
@@ -1433,14 +1605,14 @@ async function handleFile(target, file) {
       yd.harvestData[target] = harvest;
       yd.files[target] = {name:file.name,loadedAt:Date.now(),count:n,matched:0};
       applyHarvest(year);
-      toast(`Harvest loaded — ${yd.files[target].matched} hunts matched ✓`);
+      toast(`Harvest loaded — ${yd.files[target].matched} hunts matched`);
       fbSavePdfMeta(year, target, file.name, n);
     }
     if (!S.selectedYear) S.selectedYear = year;
     saveLocal(); renderAll();
     banner('', 'Saving to cloud…', true);
     const ok = await fbSave(year, aiCleanHunts(year, yd.hunts), yd.harvestData);
-    banner(ok?'ok':'err', ok?'Saved to cloud ✓ — everyone will see this data':'Cloud save failed — data is only on this device', false);
+    banner(ok?'ok':'err', ok?'Saved to cloud — everyone will see this data':'Cloud save failed — data is only on this device', false);
   } catch(e) { console.error(e); toast('Problem with that file: '+e.message, true); }
 }
 
@@ -1455,7 +1627,7 @@ function saveLocal() {
   // with no signal. Instead, drop the oldest seasons (which nobody browses) and
   // keep the newest ones cached. The cloud still holds everything.
   const write = years => localStorage.setItem(SK,
-    JSON.stringify({years:cleanYears(years), selectedYear:S.selectedYear, pendingYear:S.pendingYear}));
+    JSON.stringify({years:cleanYears(years), selectedYear:S.selectedYear, pendingYear:S.pendingYear, yearPinned:S.yearPinned}));
   try { write(S.years); return; } catch(e) { if(!isQuotaError(e)) return; }
 
   const keep = yList().slice(); // newest first — COPY: yList() hands back the memoised array
@@ -1479,14 +1651,18 @@ function loadLocal() {
   try {
     const d=JSON.parse(localStorage.getItem(SK)||'null'); if(!d) return false;
     S.years=d.years||{}; invalidate();
-    S.selectedYear=d.selectedYear||yList()[0]||null; S.pendingYear=d.pendingYear||S.selectedYear||null; return true;
+    // Copies saved before yearPinned existed carry whatever year happened to
+    // load first (usually the OLDEST — see init). Treat them as unpinned.
+    S.yearPinned=d.yearPinned===true;
+    S.selectedYear=(S.yearPinned&&d.selectedYear&&S.years[d.selectedYear])?d.selectedYear:(yList()[0]||null);
+    S.pendingYear=d.pendingYear||S.selectedYear||null; return true;
   } catch(e){ return false; }
 }
 
 // ─── FAVORITES ────────────────────────────────────────────────────────────────
 const FAV_KEY = 'odfw_favs_v1';
 function loadFavs() { try { return JSON.parse(localStorage.getItem(FAV_KEY)||'[]'); } catch(e){ return []; } }
-function saveFavs(f) { try { localStorage.setItem(FAV_KEY, JSON.stringify(f)); } catch(e){} _favSet=null; }
+function saveFavs(f) { try { localStorage.setItem(FAV_KEY, JSON.stringify(f)); } catch(e){} _favSet=null; nfResync(); }
 // Every card asks "is this a favourite?" three times while rendering. Keep the
 // answer in a Set instead of re-parsing localStorage a few thousand times.
 function favSet(){ return _favSet || (_favSet = new Set(loadFavs().map(f=>f.huntNum+'|'+f.species))); }
@@ -1497,7 +1673,7 @@ function toggleFav(num,sp) {
   if(idx>=0){ favs.splice(idx,1); toast('Removed from My List'); }
   else {
     const h=getH().find(x=>x.huntNum===num&&x.species===sp);
-    if(h){ favs.push({huntNum:h.huntNum,species:h.species,huntName:h.huntName,addedAt:Date.now()}); toast('Saved to My List ★'); }
+    if(h){ favs.push({huntNum:h.huntNum,species:h.species,huntName:h.huntName,addedAt:Date.now()}); toast('Saved to My List'); }
   }
   saveFavs(favs);
 }
@@ -2031,13 +2207,13 @@ function aiHtml(text) {
   }).filter(Boolean).join('<br>');
   return s;
 }
-const aiSynHtml = t => '<p class="help" style="margin:8px 0 0;color:var(--gold)">✨ ' + aiHtml(t) + '</p>';
+const aiSynHtml = t => '<p class="help" style="margin:8px 0 0;color:var(--gold)">' + ic('spark') + ' ' + aiHtml(t) + '</p>';
 // An answer written without live web search comes from the model's training
 // data, which can be stale or wrong about a specific hunt's fine print. Say so
 // plainly rather than letting it read like a looked-up fact.
 function aiGroundNote(ans) {
   if (ans.grounded) return '';
-  return '<div class="help" style="margin-top:4px;font-size:.72rem;color:var(--warn)">⚠ Written from the AI\'s own knowledge — it could not search the web for this one. Verify anything that matters against the regulations.</div>';
+  return '<div class="help" style="margin-top:4px;font-size:.72rem;color:var(--warn)">' + ic('alert') + ' Written from the AI\'s own knowledge — it could not search the web for this one. Verify anything that matters against the regulations.</div>';
 }
 function aiSrcHtml(srcJson) {
   let src = []; try { src = JSON.parse(srcJson || '[]'); } catch (e) {}
@@ -2089,7 +2265,7 @@ async function loadAiInto(h) {
   if (!sec.isConnected) return;
   const diffs = ((audit && audit[h.huntNum]) || []).filter(d => !ov[S.selectedYear + '|' + h.huntNum + '|' + d.f]);
   if (diffs.length)
-    html += '<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem">⚠ The AI audit found different official values for: ' +
+    html += '<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem">' + ic('alert') + ' The AI audit found different official values for: ' +
       diffs.map(d => esc(AI_AUDIT_FIELDS[d.f] || d.f)).join(', ') + '. Resolve it under Settings → AI assistant.</p>';
 
   const missing = [];
@@ -2116,7 +2292,7 @@ async function loadAiInto(h) {
   // questions asked this session that haven't come back yet
   for (const [, q] of pend)
     html += '<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:2px">' + esc(q) + '</div>' +
-      '<div class="help" style="margin:0">Queued ✓ — the answer will appear here for everyone.</div></div>';
+      '<div class="help" style="margin:0">Researching…</div></div>';
 
   let queueNote = '';
   if (answers === null) {
@@ -2137,8 +2313,8 @@ async function loadAiInto(h) {
       const st = await aiState();
       if (!sec.isConnected) return;
       queueNote = (st.pausedUntil || 0) > Date.now()
-        ? '<p class="help">' + labels + ': queued ✓ — the free AI quota is used up for now, so answers will arrive after it resets (usually overnight).</p>'
-        : '<p class="help">' + labels + ': queued ✓ — answers appear here automatically, usually within a few minutes.</p>';
+        ? '<p class="help">' + 'Researching ' + labels.toLowerCase() + '. Answers usually arrive overnight.</p>'
+        : '<p class="help">' + 'Researching ' + labels.toLowerCase() + '…</p>';
       aiKick();
     }
   }
@@ -2148,7 +2324,7 @@ async function loadAiInto(h) {
     '<div id="aiAskBox" style="display:none">' +
     '<textarea id="aiAskText" placeholder="e.g. Is there good camping close to the unit? What\'s the road access like in November?" style="width:100%;min-height:64px;font-size:1rem;font-family:inherit;background:var(--card2);color:var(--text);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px"></textarea>' +
     '<button class="btn primary" id="aiAskSend" style="width:100%;margin-top:8px">Ask — answer appears for everyone</button></div>' +
-    '<p class="help" style="margin-top:10px;font-size:.72rem">AI answers can be wrong or out of date. Always confirm rules, dates, and access in the current official Oregon regulations.</p>';
+    '<p class="help" style="margin-top:10px;font-size:.72rem">AI research. Check the regs before you go.</p>';
 
   if (!sec.isConnected) return;
   sec.innerHTML = html;
@@ -2172,7 +2348,7 @@ async function loadAiInto(h) {
         'Answer concisely in plain language; use hyphen bullets for lists; if you are not sure, say so rather than guessing.',
       dest: JSON.stringify({ t: 'ans', hk, qk, label: 'Q: ' + q.slice(0, 80), q })
     }, { coll: 'ai_answers', id: aiQid(hk + '__' + qk) });
-    toast(ok ? 'Queued — the answer will appear here for everyone ✓' : 'Couldn\'t queue it — check your connection', !ok);
+    toast(ok ? 'Asked. The answer will show here.' : 'Couldn\'t queue it — check your connection', !ok);
     if (ok) {
       _aiDrafts.delete(hk);
       if (!_aiPendingAsk.has(hk)) _aiPendingAsk.set(hk, new Map());
@@ -2338,7 +2514,7 @@ async function aiQueueAudit(year) {
   const covered = await aiAuditFor(year, true) || {};
   const rows = yd.hunts.filter(h => covered[h.huntNum] === undefined)
     .map(h => aiAuditRow(h, (yd.seasons || {})[h.huntNum]));
-  if (!rows.length) { toast('Every hunt is already audited ✓'); return; }
+  if (!rows.length) { toast('Every hunt is already audited'); return; }
   const BATCH = 6, MAXB = 50;
   let queued = 0;
   for (let i = 0; i < rows.length && queued < MAXB; i += BATCH) {
@@ -2555,7 +2731,7 @@ function aiAuditDiffsHtml(year, audit, ov) {
     const aiEmpty = !d.ai || !String(d.ai).trim();
     const btn = (on, label, attr, disabled) => '<button class="bmini" ' + attr + (disabled ? ' disabled' : '') +
       ' style="min-height:34px;padding:3px 10px;' + (disabled ? 'opacity:.4;' : '') +
-      (on ? 'background:var(--gold);color:#1c2418;border-color:var(--gold);font-weight:700' : '') + '">' + label + '</button>';
+      (on ? 'background:var(--gold);color:var(--onaccent);border-color:var(--gold);font-weight:700' : '') + '">' + label + '</button>';
     return '<div class="statusline">' +
       '<div style="font-weight:700">' + esc(hunt) + ' · ' + esc(AI_AUDIT_FIELDS[d.f] || d.f) +
       (choice ? ' <span class="chip" style="font-size:.6rem">resolved</span>' : ' <span class="chip sp" style="font-size:.6rem">choose</span>') + '</div>' +
@@ -2682,7 +2858,7 @@ function wireQa() {
       const res = await qaAsk(q);
       out.innerHTML = '<div style="margin-top:10px;padding:12px 14px;background:var(--card2);border:1px solid var(--gold);border-radius:12px;font-size:.92rem;line-height:1.55">' +
         aiHtml(res.text) +
-        '<div class="help" style="margin-top:8px;font-size:.7rem">Answered from this app\'s data only — tap any hunt card to verify.</div></div>';
+        '</div>';
     } catch (e) {
       const msg = (e.quota || e.allKeys) && !e.daily ? 'The AI is rate-limited right now — try again in a minute.'
         : e.quota || e.allKeys ? 'The free AI quota is used up for today — try again tomorrow.'
@@ -2720,9 +2896,9 @@ function aiQueueRowsHtml(items) {
     return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
   return items.map(it => {
     const failed = it.status === 'error';
-    const state = failed ? '✗ failed' + (it.lastError ? ' — ' + it.lastError.slice(0, 70) : '')
+    const state = failed ? 'Failed' + (it.lastError ? ' — ' + it.lastError.slice(0, 70) : '')
       : (it.attempts || 0) > 0 ? '↻ retrying (' + it.attempts + ' tries)'
-      : (it.claimedAt || 0) > Date.now() - AI_CLAIM_MS ? '⏳ answering now…' : '· waiting';
+      : (it.claimedAt || 0) > Date.now() - AI_CLAIM_MS ? 'Answering now…' : 'Waiting';
     const open = _aiQShown.has(it.id);
     // The exact text sent to Gemini, verbatim — this is the whole point of the
     // viewer: no summarising, no truncation.
@@ -3038,7 +3214,7 @@ function aiLogHtml(log) {
     const meh = ['quota', 'overloaded', 'paused', 'paused-by-owner'].indexOf(r.ended) >= 0;
     const col = bad ? 'var(--bad)' : (r.answered ? 'var(--good)' : meh ? 'var(--warn)' : 'var(--dim)');
     return '<div class="statusline" style="display:flex;gap:8px;align-items:baseline">' +
-      '<span style="flex:0 0 auto;font-size:.72rem;color:var(--dim)">' + (r.src === 'action' ? '🌙' : '📱') + '</span>' +
+      '<span style="flex:0 0 auto;font-size:.72rem;color:var(--dim)">' + (r.src === 'action' ? ic('moon') : ic('phone')) + '</span>' +
       '<span style="flex:1;min-width:0">' +
       '<span style="font-weight:600;color:' + col + '">' + fmt(r.answered || 0) + ' answered</span>' +
       ((r.busy || 0) ? ' · ' + fmt(r.busy) + ' busy' : '') +
@@ -3179,7 +3355,7 @@ async function renderAiAdmin() {
     if (_aiQCfgOpen) html += '<div id="aiQCfgList">' + aiQuestionsHtml(aiQuestionDefs()) + '</div>';
 
     const pb = $('#btnAiPause');
-    if (pb) pb.textContent = st.userPaused ? '▶ Resume queue' : '⏸ Pause queue';
+    if (pb) pb.textContent = st.userPaused ? 'Resume queue' : 'Pause queue';
     const auditYear = S.pendingYear || S.selectedYear;
     const audit = await aiAuditFor(auditYear);
     const ov = await aiOverrides();
@@ -3293,7 +3469,7 @@ function loadPlan() {
   if (!p || p.year !== yr) return { year: yr, deer: [null, null, null], elk: [null, null, null] };
   return { year: yr, deer: (p.deer || []).slice(0, 3), elk: (p.elk || []).slice(0, 3) };
 }
-function savePlan(p) { saveJSON(PLAN_KEY, p); }
+function savePlan(p) { saveJSON(PLAN_KEY, p); nfResync(); }
 function planSet(species, slot, huntKey) {
   const p = loadPlan();
   const arr = p[species] || (p[species] = [null, null, null]);
@@ -3347,9 +3523,7 @@ function planCardHTML(h, species, slot) {
   const o = slotOutlook(h, slot);
   const pctTxt = o.unknown || o.pct === null ? 'not published yet'
     : o.sure ? 'a sure tag' : (o.pct >= 99 ? 'near-certain' : '~' + Math.round(o.pct) + '%');
-  const cost = slot === 0 && o.cost > 0
-    ? '<div class="plancost">Costs all <strong>' + o.cost + '</strong> of your ' + (h.species === 'elk' ? 'elk' : 'deer') + ' points if you draw it</div>'
-    : (slot > 0 ? '<div class="plankeep">Keeps your points either way</div>' : '');
+  const cost = '';
   const extra = slot > 0 && o.left !== undefined && !o.unknown
     ? '<div class="help" style="margin:4px 0 0;font-size:.72rem">' + fmt(o.left) + ' tags left after choice ' + slot + ' · ' + fmt(o.competing) + ' competing' + (o.current ? '' : ' (' + o.year + ' data)') + '</div>'
     : '';
@@ -3376,7 +3550,7 @@ function planSectionHTML(species, considering) {
   for (let i = 0; i < 3; i++) {
     const k = arr[i];
     html += '<div class="slotlbl">' + SLOT_NAMES[i] + '</div>';
-    if (!k) { html += '<div class="slotempty">Empty — pick one below</div>'; continue; }
+    if (!k) { html += '<div class="slotempty">Empty</div>'; continue; }
     const [num, sp] = k.split('|');
     const h = getH().find(x => x.huntNum === num && x.species === sp);
     if (!h) { html += '<div class="slotempty">' + esc(num) + ' isn\'t in the ' + esc(S.selectedYear) + ' data — it may have been renamed or retired. ' +
@@ -3386,8 +3560,7 @@ function planSectionHTML(species, considering) {
   }
   const combined = planOdds(species);
   if (any && combined !== null)
-    html += '<div class="planodds">Rough chance of drawing <strong>something</strong> on this application: <strong>' + combined + '%</strong>' +
-      '<div class="help" style="margin:3px 0 0;font-size:.7rem">An estimate — the three passes run in order, so treat it as a guide, not a promise.</div></div>';
+    html += '<div class="planodds">Odds of drawing one of these: <strong>~' + combined + '%</strong></div>';
   // everything starred but not slotted yet
   const spare = considering.filter(f => f.species === species);
   if (spare.length) {
@@ -3403,10 +3576,9 @@ function planSectionHTML(species, considering) {
           [0, 1, 2].map(i => '<button class="bmini" data-planput="' + species + '|' + i + '|' + esc(key) + '" title="Use as ' + SLOT_NAMES[i] + '">' + (i + 1) + '</button>').join('') +
         '</div></div>';
     }).join('');
-    html += '<p class="help" style="margin:6px 0 0">Tap 1, 2 or 3 to put a hunt in that slot.</p>';
   }
   if (!any && !spare.length)
-    html += '<p class="help" style="margin:6px 0 0">No ' + label.toLowerCase() + ' hunts starred yet — tap ☆ on any hunt to add it here.</p>';
+    html += '<p class="help" style="margin:6px 0 0">No ' + label.toLowerCase() + ' hunts saved yet. Tap the star on any hunt to add one.</p>';
   return html + '</div></div>';
 }
 
@@ -3416,15 +3588,11 @@ function renderMyList() {
   const plan = loadPlan();
   const slotted = new Set([...(plan.deer || []), ...(plan.elk || [])].filter(Boolean));
   const considering = favs.filter(f => !slotted.has(f.huntNum + '|' + f.species));
-  let html = '<div class="panel"><div class="pbody" style="padding-bottom:12px">' +
-    '<p class="ptitle">My ' + esc(plan.year) + ' application</p>' +
-    '<p class="help" style="margin:0">Oregon takes three ranked choices per species, due May 15. ' +
-    'Drawing your <strong>1st</strong> choice spends every preference point you have; ' +
-    '2nd and 3rd choices come out of the leftovers and cost you nothing.</p></div></div>';
+  let html = '<h2 class="ptitle" style="font-size:1.35rem;margin:4px 2px 12px">My ' + esc(plan.year) + ' application</h2>';
   html += planSectionHTML('deer', considering);
   html += planSectionHTML('elk', considering);
   if (!favs.length && !slotted.size)
-    html += '<div class="empty">Nothing saved yet.<br><br>Tap the <span style="font-size:1.3rem">☆</span> star on any hunt to start building your application.</div>';
+    html += '<div class="empty">Nothing saved yet.<br>Tap the star on any hunt to start your application.</div>';
   box.innerHTML = html;
 
   box.querySelectorAll('[data-planput]').forEach(b => b.onclick = () => {
@@ -3508,7 +3676,7 @@ function renderPts() {
       <button class="step-btn" data-step="${sp}" data-d="1" aria-label="more">+</button>
     </div></div>`;
   el.innerHTML=`<p class="ptitle">Your preference points</p>
-    <p class="help" style="margin-bottom:12px">These are on your ODFW account. Set them once and every hunt below gets a personal answer.</p>
+
     <div class="pts-grid">${step('deer',P.deerPts)}${step('elk',P.elkPts)}</div>
     <button class="btn primary" id="ptsDone" style="width:100%;margin-top:12px">Done — show my chances</button>`;
   $$('[data-step]').forEach(b=>b.onclick=()=>{
@@ -3523,55 +3691,54 @@ function renderPts() {
 }
 
 // ─── RENDER: hunt cards ───────────────────────────────────────────────────────
+// Saved-hunt star, drawn from the sprite. Filled when saved.
+const starIc = on => ic('star', on ? 'fill' : '');
 function cardHTML(h){
   const v=verdict(h), my=ptsFor(h), mo=myOdds(h,my);
   const bl=blendHarvest(h,3);
   const succ=bl?bl.succ:null;
   const lowRep=bl&&bl.repRate!==null&&bl.repRate<LOW_REPORT;
-  const succLbl=lowRep?'Got one ⚠ few reported':(bl?(bl.n>1?`Got one (${bl.n}-yr avg)`:`Got one (${bl.years[0]})`):'Hunters who got one');
+  const succLbl=lowRep?'Few reported':(bl?(bl.n>1?`${bl.n}-yr success`:`${bl.years[0]} success`):'Success');
   const t=trendData(h);
   // mo===null means no tier at or below your points has any record. Showing
   // "<1%" there was a fabrication; show the rough estimate flagged as one.
   const est = mo===null?estOdds(h,my):null;
   const moTxt = my===null?'—':(mo!==null?fmtP(mo):(est!==null?'~'+fmtP(est):'—'));
-  const moLbl = my!==null&&mo===null&&est!==null ? 'Your chance (rough estimate)'
-    : my!==null&&mo===null ? 'No record at your points' : 'Your chance this year';
+  const moLbl = my!==null&&mo===null&&est!==null ? 'Your odds (est.)'
+    : my!==null&&mo===null ? 'No data at your pts' : 'Your odds';
   const specials=specialTags(h).map(s=>`<span class="chip sp">${esc(s)}</span>`).join('');
+  const fav=isFav(h.huntNum,h.species), sp=h.species==='elk'?'elk':'deer';
   return `<div class="card ${v.cls}" data-id="${esc(h.huntNum)}_${h.species}">
     <div class="crow1"><span class="cid">${esc(h.huntNum)}</span><span class="cname">${esc(h.huntName)}</span>
-      <button type="button" class="cstar ${isFav(h.huntNum,h.species)?'on':''}" data-fav="${esc(h.huntNum)}_${h.species}" aria-pressed="${isFav(h.huntNum,h.species)}" aria-label="Save ${esc(h.huntNum)} to My List">${isFav(h.huntNum,h.species)?'★':'☆'}</button></div>
-    <div class="chips"><span class="chip">${wLabel(h.weapon)}</span><span class="chip">${h.species==='elk'?'Elk':'Deer'}</span>${specials}${(seasonOf(h)?.n)?'<span class="chip sp">Special rules</span>':''}</div>
+      <button type="button" class="cstar ${fav?'on':''}" data-fav="${esc(h.huntNum)}_${h.species}" aria-pressed="${fav}" aria-label="Save ${esc(h.huntNum)} to My List">${starIc(fav)}</button></div>
+    <div class="chips"><span class="chip">${wLabel(h.weapon)}</span><span class="chip">${sp==='elk'?'Elk':'Deer'}</span>${specials}${(seasonOf(h)?.n)?'<span class="chip sp">Special rules</span>':''}</div>
     <div class="verdict">${v.text}</div>
     <div class="stats">
       <div class="stat"><div class="n">${moTxt}</div><div class="l">${moLbl}</div></div>
       <div class="stat"><div class="n" ${lowRep?'style="color:var(--warn)"':''}>${succ==null?'—':fmtP(succ)}</div><div class="l" ${lowRep?'style="color:var(--warn)"':''}>${succLbl}</div></div>
-      <div class="stat"><div class="n">${h.pts100===null?'Luck':h.pts100}</div><div class="l">Points for a sure tag</div></div>
+      <div class="stat"><div class="n">${h.pts100===null?'—':h.pts100}</div><div class="l">${h.pts100===null?'Random draw':'Pts for sure tag'}</div></div>
     </div>
     ${(()=>{const b=bl;
-      if(!b) return `<div class="csize dim">No harvest data yet for this hunt.</div>`;
-      const span=b.n>1?`${b.n}-yr avg`:`${b.years[0]} results`;
+      if(!b) return `<div class="csize dim">No harvest reports yet</div>`;
       return b.top
-        ? `<div class="csize">Typical size: <strong>${esc(b.top.label)}</strong> — ${fmt(b.top.cnt)} of ${fmt(b.top.den)} ${h.species==='elk'?'bulls':'bucks'} (${span})</div>`
-        : `<div class="csize dim">Antler sizes not reported for this hunt.</div>`;})()}
-    ${(()=>{const pc=pointCost(h);
-      if(!pc) return '';
-      return `<div class="cburn">⚠ Drawing this as your 1st choice spends all <strong>${pc.pts}</strong> of your ${h.species==='elk'?'elk':'deer'} points. As a 2nd or 3rd choice you keep them.</div>`;})()}
+        ? `<div class="csize">${ic('ruler')}<span>Mostly <strong>${esc(b.top.label.toLowerCase())}</strong> · ${fmt(b.top.cnt)} of ${fmt(b.top.den)} ${sp==='elk'?'bulls':'bucks'}</span></div>`
+        : `<div class="csize dim">${ic('ruler')}<span>Antler sizes not reported</span></div>`;})()}
     ${(()=>{const tc=trendCaution(h);
       if(!tc) return '';
-      return `<div class="ctrend harder">Heads up: that "sure tag" is from the ${S.selectedYear} draw — the trend points to about ${tc.pts} points for ${tc.year}.</div>`;})()}
+      return `<div class="ctrend harder">${ic('trend')}<span>Trending to ${tc.pts} pts for ${tc.year}</span></div>`;})()}
     ${(()=>{const co=choiceOdds(h);
       if(!co||co.left1<=0) return '';
-      const lbl=co.o2>=99?'near-sure':'~'+Math.round(co.o2)+'%';
-      const third=co.left2>0?` · 3rd ~${Math.round(co.o3)}%`:'';
-      return `<div class="cseason" style="border-left:3px solid var(--good)">Backup pick: <strong>${lbl}</strong> as a 2nd choice${third} — ${fmt(co.left1)} tags left over, ${fmt(co.ch.c2)} competing${co.current?'':' ('+co.year+')'}</div>`;})()}
-    ${(()=>{const se=seasonOf(h);return se?`<div class="cseason">Season: <strong>${esc(se.s)}</strong></div>`:'';})()}
-    ${t.sentence?`<div class="ctrend ${t.dir}">${esc(t.sentence)}</div>`:''}
-    ${(()=>{ if(P.sort!=='best') return '';
-      const r=gradeReason(h); return r?`<div class="cwhy">Ranked here because ${esc(r)}.</div>`:'';})()}
-    <button class="detailbtn" data-open="${esc(h.huntNum)}_${h.species}">See full details ›</button>
+      const lbl=co.o2>=99?'near-certain':'~'+Math.round(co.o2)+'%';
+      const third=co.left2>0?`, 3rd ~${Math.round(co.o3)}%`:'';
+      return `<div class="cseason">${ic('swap')}<span>As a 2nd choice <strong>${lbl}</strong>${third} · ${fmt(co.left1)} tags left, ${fmt(co.ch.c2)} competing${co.current?'':' ('+co.year+')'}</span></div>`;})()}
+    ${(()=>{const se=seasonOf(h);return se&&se.s?`<div class="cseason">${ic('cal')}<span>${esc(se.s)}</span></div>`:'';})()}
+    ${t.sentence?`<div class="ctrend ${t.dir}">${ic('trend')}<span>${esc(t.sentence)}</span></div>`:''}
+    <button class="detailbtn" data-open="${esc(h.huntNum)}_${h.species}">Details${ic('chev')}</button>
   </div>`;
 }
 function renderCards(){
+  // First, so the badge is right even when the filters leave nothing to show.
+  paintFilterCount();
   const all=getH();
   const box=$('#cards');
   if(!all.length){
@@ -3580,7 +3747,7 @@ function renderCards(){
   }
   const rows=sortHunts(applyFilters(all));
   const spTxt=P.sp==='all'?'':P.sp+' ';
-  $('#rcount').textContent=`Showing ${rows.length} of ${all.length} ${spTxt}hunts · ${S.selectedYear} season data`;
+  $('#rcount').textContent=`${rows.length} of ${all.length} ${spTxt}hunts · ${S.selectedYear} data`;
   if(!rows.length){ box.innerHTML=`<div class="empty">Nothing matches those filters.<br>Try "All weapons" or turn off the sure-tag switch.</div>`; return; }
   box.innerHTML=rows.slice(0,200).map(cardHTML).join('')+(rows.length>200?`<div class="empty">…and ${rows.length-200} more. Use search to narrow down.</div>`:'');
   wireCards(box);
@@ -3590,7 +3757,7 @@ function wireCards(box){
     const fav=e.target.closest('[data-fav]');
     if(fav){ e.stopPropagation(); const [n,s]=fav.dataset.fav.split('_'); toggleFav(n,s);
       const on=isFav(n,s);
-      fav.textContent=on?'★':'☆'; fav.classList.toggle('on',on); fav.setAttribute('aria-pressed',on);
+      fav.innerHTML=starIc(on); fav.classList.toggle('on',on); fav.setAttribute('aria-pressed',on);
       renderMyList(); return; }
     _lastFocus=e.target.closest('button')||c;
     const opener=e.target.closest('[data-open]');
@@ -3647,8 +3814,8 @@ async function showUnitMap(h){
   $('#mapBody').innerHTML = `
     <p class="help" style="margin-bottom:10px">Pinch to zoom. Toggle each set of unit lines on or off — the map never moves.</p>
     <div style="display:flex;gap:8px;margin-bottom:12px">
-      <button class="btn" id="layerNew" style="flex:1;min-height:48px;${deerDefault?'background:var(--gold);color:#1c2418;font-weight:700':'border-color:#333;color:#ccc'}">New boundaries</button>
-      <button class="btn" id="layerStd" style="flex:1;min-height:48px;${!deerDefault?'background:var(--gold);color:#1c2418;font-weight:700':'border-color:#333;color:#ccc'}"><span style="color:${!deerDefault?'#1c2418':'var(--bad)'}">■</span> Standard boundaries</button>
+      <button class="btn" id="layerNew" style="flex:1;min-height:48px;${deerDefault?'background:var(--gold);color:var(--onaccent);font-weight:700':'border-color:var(--line);color:var(--dim)'}">New boundaries</button>
+      <button class="btn" id="layerStd" style="flex:1;min-height:48px;${!deerDefault?'background:var(--gold);color:var(--onaccent);font-weight:700':'border-color:var(--line);color:var(--dim)'}"><span style="color:${!deerDefault?'var(--onaccent)':'var(--bad)'}">■</span> Standard boundaries</button>
     </div>
     <div id="mapStack" style="position:relative;border:1px solid var(--line);border-radius:12px;overflow:auto;background:#fff;line-height:0;-webkit-overflow-scrolling:touch">
       <img src="map-base.png" alt="Oregon" style="width:100%;display:block">
@@ -3663,10 +3830,10 @@ async function showUnitMap(h){
   function paint(btn,on,std){
     btn.style.background = on ? 'var(--gold)' : '';
     btn.style.borderColor = on ? 'var(--gold)' : '#333';
-    btn.style.color = on ? '#1c2418' : '#ccc';
+    btn.style.color = on ? 'var(--onaccent)' : 'var(--dim)';
     btn.style.fontWeight = on ? '700' : '';
     if(std){ // keep the red square marker visible in both states
-      btn.innerHTML = `<span style="color:${on?'#1c2418':'var(--bad)'}">■</span> Standard boundaries`;
+      btn.innerHTML = `<span style="color:${on?'var(--onaccent)':'var(--bad)'}">■</span> Standard boundaries`;
     }
   }
   newBtn.onclick=()=>{ newOn=!newOn; newImg.style.opacity=newOn?'1':'0'; paint(newBtn,newOn,false); };
@@ -3713,7 +3880,7 @@ function renderReqs(sec, h, key, items, offline){
     $('#reqSave').textContent='Saving…'; $('#reqSave').disabled=true;
     items.push({t, ts:Date.now()});
     const ok=await fbSaveReqs(key, items);
-    toast(ok?'Saved — everyone will see it on this hunt ✓':'Save failed — check your connection', !ok);
+    toast(ok?'Saved — everyone will see it on this hunt':'Save failed — check your connection', !ok);
     renderReqs(sec, h, key, items, false);
   };
 }
@@ -3723,11 +3890,11 @@ function openDetail(id, keepSel){
   const [num,sp]=id.split('_');
   const h=getH().find(x=>x.huntNum===num&&x.species===sp); if(!h) return;
   sheetId=id;
-  $('#shTitle').textContent=`${h.huntNum} — ${h.huntName}`;
+  $('#shTitle').innerHTML=`<span style="font-family:var(--mono);color:var(--gold);font-size:.92em;margin-right:8px">${esc(h.huntNum)}</span>${esc(h.huntName)}`;
   $('#shSub').textContent=`${S.selectedYear} season · ${h.species==='elk'?'Elk':'Deer'} · ${wLabel(h.weapon)}`;
   const star=$('#shStar');
   star.style.display=''; // may have been hidden by a premium sheet
-  star.textContent=isFav(num,sp)?'★':'☆'; star.classList.toggle('on',isFav(num,sp));
+  star.innerHTML=starIc(isFav(num,sp)); star.classList.toggle('on',isFav(num,sp));
   star.setAttribute('aria-pressed',isFav(num,sp)?'true':'false');
 
   const v=verdict(h), my=ptsFor(h), mo=myOdds(h,my);
@@ -3738,28 +3905,28 @@ function openDetail(id, keepSel){
 
   {
     const pc = pointCost(h), tc = trendCaution(h);
-    if (pc) html += `<div class="callout v-soon" style="font-size:.95rem">⚠ <strong>Drawing this as your 1st choice spends all ${pc.pts} of your ${h.species==='elk'?'elk':'deer'} points.</strong> Putting it 2nd or 3rd instead draws from the leftover tags and costs you nothing — see “Drawing it with 0 points” below.</div>`;
-    if (tc) html += `<div class="callout v-soon" style="font-size:.93rem">That sure-tag figure is from the ${S.selectedYear} draw. The trend points to about <strong>${tc.pts} points</strong> for ${tc.year}.</div>`;
+    if (tc) html += `<div class="callout v-soon">${ic('trend')} Trending to <strong>${tc.pts} pts</strong> for ${tc.year}</div>`;
     // put it straight onto the application without hunting for the star
     const slot = planSlotOf(h.huntNum + '|' + h.species, h.species);
     html += `<div class="sec" style="margin-bottom:14px"><h3>Your ${applicationYear()} application</h3>` +
-      (slot === null
-        ? `<p class="help" style="margin:0 0 8px">Not on your application yet.</p>`
-        : `<p class="plain" style="margin:0 0 8px">Currently your <strong style="color:var(--gold)">${SLOT_NAMES[slot]}</strong> for ${h.species}.</p>`) +
       `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
-      [0,1,2].map(i => `<button class="btn" data-shplan="${i}" style="flex:1;min-width:96px;min-height:46px;font-size:.9rem;${slot===i?'background:var(--gold);border-color:var(--gold);color:#1c2418;font-weight:700':''}">${SLOT_NAMES[i]}</button>`).join('') +
+      [0,1,2].map(i => `<button class="btn" data-shplan="${i}" style="flex:1;min-width:96px;min-height:46px;font-size:.9rem;${slot===i?'background:var(--gold);border-color:var(--gold);color:var(--onaccent);font-weight:700':''}">${SLOT_NAMES[i]}</button>`).join('') +
       (slot === null ? '' : `<button class="btn danger" data-shplan="off" style="flex:1;min-width:96px">Remove</button>`) +
       `</div></div>`;
   }
   const se=seasonOf(h);
-  html+=`<div class="sec"><h3>The basics</h3>
-    <p class="plain">A ${wLabel(h.weapon).toLowerCase()} ${h.species} hunt. In ${S.selectedYear}, ODFW gave out <strong>${fmt(h.tags)} controlled tag${h.tags===1?'':'s'}</strong> and <strong>${fmt(h.residentApps)} Oregon residents</strong> put it as a choice. ${h.resOdds!=null?`Overall, about ${fmtP(h.resOdds)} of resident applicants drew it.`:''}</p>
-    <button class="btn" id="unitMapBtn" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">🗺 View this unit on the map</button>
-    ${(()=>{const pl=publicLandOf(h);return pl!=null?`<div class="kvg" style="margin-bottom:9px"><div class="kv" style="grid-column:1/-1"><div class="k">Public land in this unit</div><div class="v">${pl}%</div></div></div>`:'';})()}
+  html+=`<div class="sec"><h3>${S.selectedYear} draw</h3>
+    <div class="kvg" style="margin-bottom:12px">
+      <div class="kv"><div class="k">Tags</div><div class="v">${fmt(h.tags)}</div></div>
+      <div class="kv"><div class="k">Resident applicants</div><div class="v">${fmt(h.residentApps)}</div></div>
+      <div class="kv"><div class="k">Drew</div><div class="v">${h.resOdds!=null?fmtP(h.resOdds):'—'}</div></div>
+      <div class="kv"><div class="k">Public land</div><div class="v">${(()=>{const pl=publicLandOf(h);return pl!=null?pl+'%':'—';})()}</div></div>
+    </div>
+    <button class="btn" id="unitMapBtn" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">${ic('map')} Unit map</button>
     ${se?`<div class="kvg">
-      <div class="kv" style="grid-column:1/-1"><div class="k">Season dates (${S.selectedYear})</div><div class="v" style="font-size:1.05rem">${esc(se.s)}</div></div>
+      <div class="kv" style="grid-column:1/-1"><div class="k">Season</div><div class="v" style="font-size:1.05rem">${esc(se.s)}</div></div>
       ${se.b?`<div class="kv" style="grid-column:1/-1"><div class="k">Bag limit</div><div class="v" style="font-size:.95rem;font-weight:600">${esc(se.b)}</div></div>`:''}
-    </div>`:`<p class="help">Season dates for ${S.selectedYear} aren't loaded yet — they come from the regulations tables each spring.</p>`}
+    </div>`:`<p class="help">Season dates not loaded yet.</p>`}
   </div>`;
 
   if(my!==null){
@@ -3770,8 +3937,8 @@ function openDetail(id, keepSel){
     html+=`<div class="sec"><h3>Your odds</h3>
       <div class="kvg">
         <div class="kv"><div class="k">Your points</div><div class="v">${my}</div></div>
-        <div class="kv"><div class="k">Chance this year</div><div class="v">${dOdds}</div></div>
-        <div class="kv"><div class="k">Points for a sure tag</div><div class="v">${h.pts100===null?'Luck only':h.pts100}</div></div>
+        <div class="kv"><div class="k">Your odds</div><div class="v">${dOdds}</div></div>
+        <div class="kv"><div class="k">Pts for sure tag</div><div class="v">${h.pts100===null?'Random':h.pts100}</div></div>
         <div class="kv"><div class="k">Lowest points that drew</div><div class="v">${h.minPointsToDraw??'—'}</div></div>
       </div></div>`;
   }
@@ -3783,25 +3950,25 @@ function openDetail(id, keepSel){
   {
     const co=choiceOdds(h);
     const z=zeroPointOdds(h);
-    zeroHtml+=`<div class="sec"><h3>Drawing it with 0 points</h3>`;
+    zeroHtml+=`<div class="sec"><h3>With 0 points</h3>`;
     if(z!==null){
-      zeroHtml+=`<p class="plain">As a <strong>1st choice</strong> with 0 points: <strong>${z<1&&z>0?'under 1%':fmtP(z)}</strong> — that's how the zero-point applicants actually did in the ${S.selectedYear} drawing${z>0?'':' (none drew)'}.</p>`;
+      zeroHtml+=`<div class="kvg" style="margin-bottom:10px"><div class="kv" style="grid-column:1/-1"><div class="k">1st choice</div><div class="v">${z<1&&z>0?'<1%':fmtP(z)}</div></div></div>`;
     }
     if(co){
       if(co.left1<=0){
-        zeroHtml+=`<p class="plain" style="background:var(--badbg);color:var(--bad);padding:11px 13px;border-radius:10px;font-size:.92rem">As a <strong>2nd choice</strong>: no shot — ${fmt(co.ch.c1)} people put it first for ${fmt(co.tags)} tags, so nothing was left over. ${fmt(co.ch.c2)} people listed it 2nd anyway.</p>`;
+        zeroHtml+=`<div class="kvg" style="margin-bottom:10px"><div class="kv"><div class="k">2nd choice</div><div class="v" style="color:var(--bad)">None left</div></div><div class="kv"><div class="k">1st-choice apps / tags</div><div class="v">${fmt(co.ch.c1)} / ${fmt(co.tags)}</div></div></div>`;
       } else {
         zeroHtml+=`<div class="kvg" style="margin-bottom:10px">
-          <div class="kv"><div class="k">Tags left after 1st choice</div><div class="v" style="color:var(--good)">${fmt(co.left1)}</div></div>
-          <div class="kv"><div class="k">People who listed it 2nd</div><div class="v">${fmt(co.ch.c2)}</div></div>
+          <div class="kv"><div class="k">2nd choice</div><div class="v" style="color:var(--good)">${co.o2>=99?'~100%':Math.round(co.o2)+'%'}</div></div>
+          <div class="kv"><div class="k">Leftover tags / 2nd apps</div><div class="v">${fmt(co.left1)} / ${fmt(co.ch.c2)}</div></div>
         </div>
-        <p class="plain">As a <strong>2nd choice</strong>: ${co.o2>=99?'<strong>near-sure</strong>':'about <strong>'+Math.round(co.o2)+'%</strong>'} — no points needed, and you keep yours either way.</p>`;
+`;
       }
-      zeroHtml+=`<p class="help">${co.current?`From the ${co.year} drawing's applicant counts.`:`Choice counts are from the ${co.year} drawing (the most recent available).`} Resident/nonresident splits can shift these estimates a little.</p>`;
+      if(!co.current) zeroHtml+=`<p class="help">${co.year} choice counts</p>`;
     } else if(z===null){
-      zeroHtml+=`<p class="plain" style="color:var(--dim)">No zero-point draw data for this hunt.</p>`;
+      zeroHtml+=`<p class="help">No data.</p>`;
     } else {
-      zeroHtml+=`<p class="help">2nd-choice numbers aren't loaded for any year yet — they'll appear after the next data update.</p>`;
+
     }
     zeroHtml+=`</div>`;
   }
@@ -3811,7 +3978,7 @@ function openDetail(id, keepSel){
     const one = selYr!=='avg' ? hyrs.find(r=>r.year===selYr).hv : null;
     html+=`<div class="sec"><h3>How hunters did</h3>`;
     if(hyrs.length>1||selYr!=='avg'){
-      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">Average (${blendHarvest(h,3).n} yr)</button>`+
+      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">${blendHarvest(h,3).n}-yr avg</button>`+
         hyrs.map(r=>`<button class="hsel ${selYr===r.year?'on':''}" data-hsel="${r.year}">${r.year}</button>`).join('')+`</div>`;
     }
     const succ = b?b.succ:one.successPct, hunters=b?b.hunters:one.hunters,
@@ -3830,20 +3997,21 @@ function openDetail(id, keepSel){
     // The harvest figures then describe everyone in the unit, not just the
     // controlled-tag holders — so tags-issued and filled aren't the same pool.
     const mixedPool = (tagsIssued!=null && hunters!=null && hunters > tagsIssued*1.15);
-    html+=`<p class="plain">${b?`Over the ${b.n} most recent seasons with results (${b.years[b.years.length-1]}–${b.years[0]}), on average${per}:`:`In the ${selYr} season:`}</p>
-      <div class="kvg" style="margin-bottom:10px">
-        <div class="kv"><div class="k">Controlled tags drawn${avgTag}</div><div class="v">${tagsIssued==null?'—':fmt(tagsIssued)}</div></div>
-        <div class="kv"><div class="k">Hunters in the unit${avgTag}</div><div class="v">${fmt(hunters)}</div></div>
-        <div class="kv"><div class="k">${h.species==='elk'?'Elk':'Deer'} taken${avgTag}</div><div class="v" style="color:var(--good)">${fmt(taken)}</div></div>
-        <div class="kv"><div class="k">Days hunted per hunter (avg)</div><div class="v">${days??'—'}</div></div>
+    html+=`<div class="kvg" style="margin-bottom:10px">
+        <div class="kv"><div class="k">Success</div><div class="v" style="color:var(--good)">${fmtP(succ)}</div></div>
+        <div class="kv"><div class="k">Controlled tags</div><div class="v">${tagsIssued==null?'—':fmt(tagsIssued)}</div></div>
+        <div class="kv"><div class="k">Hunters in unit</div><div class="v">${fmt(hunters)}</div></div>
+        <div class="kv"><div class="k">${h.species==='elk'?'Elk':'Deer'} taken</div><div class="v">${fmt(taken)}</div></div>
+        <div class="kv"><div class="k">Days per hunter</div><div class="v">${days??'—'}</div></div>
+        <div class="kv"><div class="k">${b?'Seasons':'Season'}</div><div class="v">${b?b.years[b.years.length-1]+'–'+b.years[0]:selYr}</div></div>
       </div>
-      ${mixedPool?`<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem;margin-bottom:12px">ℹ️ More hunters than controlled tags because this ${unitNameFor(h)||'unit'} is also open to general-season and other tags. ODFW's harvest survey counts <strong>everyone who hunted here</strong>, so "deer taken" reflects the whole unit — not just the ${tagsIssued==null?'':fmt(tagsIssued)+' '}controlled-tag holders.</p>`:''}
-      <p class="plain" style="margin-bottom:14px"><strong>${fmtP(succ)} success</strong> — about ${succ>=100?'every':Math.round(succ/10)+' in 10'} hunter${succ>=100?'':'s'} in this ${h.species} unit ${succ>=100?'filled a tag':'brought a '+(h.species==='elk'?'bull or cow':'buck')+' home'}.</p>`;
+      ${mixedPool?`<p class="help" style="margin:-2px 0 12px">Includes general-season hunters in the unit.</p>`:''}
+`;
     // flag thin reporting — success rates from a fraction of tag holders skew high
     {
       const repN = b ? b.repN : hunters, tagsN = b ? b.tagN : (tagsIssued ?? 0);
       if (tagsN > 0 && repN / tagsN < LOW_REPORT) {
-        html+=`<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem;margin-bottom:14px">⚠ <strong>Take this success rate with a grain of salt.</strong> Only ${fmt(repN)} of the ${fmt(tagsN)} tags given out${b?' over these seasons':''} were reported (${Math.round(repN/tagsN*100)}%). Hunters who fill their tag are more likely to report, so the real success rate is probably lower than shown.</p>`;
+        html+=`<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem;margin-bottom:14px">${ic('alert')} Only ${Math.round(repN/tagsN*100)}% of tags reported. Real success is likely lower.</p>`;
       }
     }
     // antler sizes as fractions (animals of that class ÷ total antlered animals)
@@ -3862,7 +4030,7 @@ function openDetail(id, keepSel){
     if(counts&&denom>0){
       const keys=h.species==='elk'?CLASS_KEYS:CLASS_KEYS.slice(0,4);
       const mx=Math.max(...keys.map(k=>counts[k]));
-      html+=`<p class="plain" style="margin-top:12px">Antler sizes of the ${fmt(denom)} ${h.species==='elk'?'bulls':'bucks'} taken${denomLbl}:</p>`;
+      html+=`<p class="help" style="margin:14px 0 6px">Antler class · ${fmt(denom)} ${h.species==='elk'?'bulls':'bucks'}</p>`;
       keys.forEach(k=>{
         const c=counts[k], pct=denom>0?(c/denom*100):0;
         html+=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
@@ -3884,14 +4052,11 @@ function openDetail(id, keepSel){
       const mx=Math.max(...pr.map(r=>r.pts100),1);
       const pred=predictPts(h);
       const mx2=pred?Math.max(mx,pred.pts,1):mx;
-      html+=`<p class="help">Points needed for a sure tag, by year${pred?' (dashed = next year\'s guess)':''}:</p><div class="trendline">${pr.map(r=>
+      html+=`<p class="help">Sure-tag points by year</p><div class="trendline">${pr.map(r=>
         `<div class="tcol"><span class="tval">${r.pts100}</span><div class="tbar" style="height:${Math.max(6,r.pts100/mx2*46)}px"></div><span class="tyr">${r.year}</span></div>`).join('')}${pred?`<div class="tcol"><span class="tval" style="color:var(--gold)">~${pred.pts}</span><div class="tbar pred" style="height:${Math.max(6,pred.pts/mx2*46)}px"></div><span class="tyr">${pred.year}</span></div>`:''}</div>`;
       if(pred){
         const my=ptsFor(h);
-        let extra='';
-        if(my!==null&&h.pts100!==null&&my<h.pts100&&my+1>=pred.pts) extra=' With the point you earn this year, that would put a sure tag within reach.';
-        else if(my!==null&&my>=h.pts100&&pred.pts>h.pts100) extra=' If you\'re thinking about this hunt, sooner may be better than later.';
-        html+=`<p class="plain" style="font-size:.92rem">Best guess for ${pred.year}: <strong style="color:var(--gold)">about ${pred.pts} points</strong> for a sure tag — based on the trend, not a promise.${extra}</p>`;
+        html+=`<p class="help">${pred.year} trend: ~${pred.pts} pts${my!==null&&h.pts100!==null&&my<h.pts100&&my+1>=pred.pts?' (in reach next year)':''}</p>`;
       }
     }
     html+=`<table class="simple"><thead><tr><th>Year</th><th>Sure-tag pts</th><th>Hunters / Taken</th><th>Success</th><th>Ctrl tags</th></tr></thead><tbody>
@@ -3917,7 +4082,7 @@ function openDetail(id, keepSel){
   if(ub){
     const bid='ubdesc'+Math.random().toString(36).slice(2,8);
     html+=`<div class="sec"><h3>${isHerdArea(h)?'Hunt area':'Unit'} at a glance</h3>
-      <div class="kvg"><div class="kv"><div class="k">Public land</div><div class="v" style="color:${ub.pct>=50?'var(--good)':ub.pct>=25?'var(--gold)':'var(--warn,#d9a441)'}">${ub.pct}%</div></div></div>
+      <div class="kvg"><div class="kv"><div class="k">Public land</div><div class="v" style="color:${ub.pct>=50?'var(--good)':ub.pct>=25?'var(--gold)':'var(--warn)'}">${ub.pct}%</div></div></div>
       <p class="help" style="margin-bottom:6px">${ub.pct<20?'Mostly private — access depends on permission or the highlighted-hunt landowner note above.':ub.pct>=70?'Mostly public ground.':'Mixed public/private — check the boundary for where each is.'}</p>
       <button class="linkbtn" id="${bid}-btn" style="font-size:.85rem">Show official boundary description ▾</button>
       <p class="plain" id="${bid}" style="display:none;font-size:.85rem;margin-top:8px;line-height:1.6">${esc(ub.desc)}</p>
@@ -3961,7 +4126,7 @@ function openDetail(id, keepSel){
 // decide on its own.
 function syncSheets(){
   document.body.style.overflow = document.querySelector('.sheet.open') ? 'hidden' : '';
-  ['#sheet','#mapSheet'].forEach(sel=>{
+  ['#sheet','#mapSheet','#filtSheet','#promptSheet','#setSheet'].forEach(sel=>{
     const el=$(sel);
     if(el) el.setAttribute('aria-hidden', el.classList.contains('open')?'false':'true');
   });
@@ -3972,6 +4137,28 @@ function closeDetail(){
   _lastFocus=null;
 }
 function closeMap(){ $('#mapSheet').classList.remove('open'); syncSheets(); }
+// Weapon, season, sure-tags-only and hunt types used to sit permanently above
+// the list — five bordered controls in a bordered box, a full screen of chrome
+// before the first hunt. They live in a sheet now; the badge says how many are
+// narrowing the list so nothing is silently filtered.
+function openFilters(){ _lastFocus=document.activeElement; $('#filtSheet').classList.add('open'); syncSheets(); $('#filtClose').focus({preventScroll:true}); }
+function closeFilters(){ $('#filtSheet').classList.remove('open'); syncSheets(); if(_lastFocus&&document.contains(_lastFocus)) try{_lastFocus.focus();}catch(e){} _lastFocus=null; }
+function activeFilterCount(){
+  let n=0;
+  if(P.wep!=='all') n++;
+  if(P.canDraw) n++;
+  if(S.yearPinned) n++;
+  // Youth hunts are hidden out of the box; only a departure from that counts.
+  const offDefault=Object.entries(P.specialShow||{}).some(([k,v])=>k==='youth' ? v===true : v===false);
+  if(P.specialOnly || offDefault) n++;
+  return n;
+}
+function paintFilterCount(){
+  const b=$('#filtCount'); if(!b) return;
+  const n=activeFilterCount();
+  b.textContent=n; b.hidden=!n;
+  $('#filtBtn').setAttribute('aria-label', n ? 'Filters, '+n+' on' : 'Filters');
+}
 // The detail sheet is reused for premium hunts and synopsis entries, which have
 // no My List entry. Without this the header star keeps the previous hunt's
 // state and favourites THAT hunt when tapped.
@@ -4119,10 +4306,10 @@ function renderPremium(){
     if(hist.length>=2){
       const prev=hist[hist.length-2].tot, cur2=hist[hist.length-1].tot;
       const d=cur2-prev;
-      if(Math.abs(d)/prev>0.03) trend=` <span style="font-size:.75rem;color:${d>0?'var(--warn,#d9a441)':'var(--good)'}">${d>0?'▲':'▼'} ${Math.abs(Math.round(d/prev*100))}%</span>`;
+      if(Math.abs(d)/prev>0.03) trend=` <span style="font-size:.75rem;color:${d>0?'var(--warn)':'var(--good)'}">${d>0?'▲':'▼'} ${Math.abs(Math.round(d/prev*100))}%</span>`;
     }
-    const best = premSort==='rec' && i===0 && !isNew ? `<span class="chip" style="background:var(--gold);color:#1c2418;font-weight:700">★ Best bet</span>` : '';
-    const newChip = isNew ? `<span class="chip" style="background:var(--dim);color:#1c2418">No applicant history yet</span>` : '';
+    const best = premSort==='rec' && i===0 && !isNew ? `<span class="chip sp">Best bet</span>` : '';
+    const newChip = isNew ? `<span class="chip" style="background:var(--dim);color:var(--onaccent)">No applicant history yet</span>` : '';
     return `<div class="card v-luck" data-premopen="${esc(id)}">
       <div class="crow1"><span class="cid">${esc(id)}</span><span class="cname">${esc(nm||'Unit '+id.replace(/^[LMN]/,''))}</span></div>
       <div class="chips"><span class="chip sp">Premium ${premSpecies}</span><span class="chip">Aug 1 – Nov 30</span>${best}${newChip}</div>
@@ -4142,7 +4329,7 @@ function openPremDetail(id){
   const sp = id[0]==='M'?'elk':id[0]==='L'?'deer':'pronghorn';
   const hist = premHistory(id);
   const us = premUnitStats(id);
-  $('#shTitle').textContent = id+' — '+nm;
+  $('#shTitle').innerHTML = '<span style="font-family:var(--mono);color:var(--gold);font-size:.92em;margin-right:8px">'+esc(id)+'</span>'+esc(nm);
   $('#shSub').textContent = `Premium ${sp} · random draw, points don't matter`;
   detachSheetStar();
   let html = `<div class="sec"><h3>Applicants by year</h3>`;
@@ -4164,7 +4351,7 @@ function openPremDetail(id){
   if(us){
     html+=`<div class="sec"><h3>This unit</h3>
       <div class="kvg">
-        <div class="kv"><div class="k">Public land</div><div class="v" style="color:${us.pubLand!=null?(us.pubLand>=50?'var(--good)':us.pubLand>=25?'var(--gold)':'var(--warn,#d9a441)'):'inherit'}">${us.pubLand!=null?us.pubLand+'%':'—'}</div></div>
+        <div class="kv"><div class="k">Public land</div><div class="v" style="color:${us.pubLand!=null?(us.pubLand>=50?'var(--good)':us.pubLand>=25?'var(--gold)':'var(--warn)'):'inherit'}">${us.pubLand!=null?us.pubLand+'%':'—'}</div></div>
         <div class="kv"><div class="k">Success rate</div><div class="v">${us.succ!=null?us.succ+'%':'—'}</div></div>
         <div class="kv"><div class="k">Typical size taken</div><div class="v" style="font-size:.95rem">${us.sizeLabel?esc(us.sizeLabel):'—'}</div></div>
       </div>
@@ -4274,7 +4461,7 @@ async function renderAdmin(){
     const yd=S.pendingYear?S.years[S.pendingYear]:null, f=yd?.files?.[k];
     const el=document.querySelector(`[data-file="${k}"]`), zone=document.querySelector(`[data-key="${k}"]`);
     if(!el||!zone) return;
-    if(f){el.textContent='✓ '+f.name;zone.classList.add('hf');}
+    if(f){el.textContent=f.name;zone.classList.add('hf');}
     else{el.textContent='';zone.classList.remove('hf');}
   });
   // auto-update card
@@ -4393,7 +4580,7 @@ function synTableHtml(rows, hl){
   return '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="width:100%;border-collapse:collapse;font-size:.7rem;line-height:1.25">'+
     rows.map((row,i)=>'<tr>'+row.map((c,j)=>{
       const tag=i===0?'th':'td';
-      const mark=isHl(i,j)?'background:rgba(240,199,80,.32);':(i===0?'background:#243528;font-weight:700;':'');
+      const mark=isHl(i,j)?'background:rgba(240,199,80,.32);':(i===0?'background:var(--card2);font-weight:700;':'');
       return `<${tag} style="border:1px solid var(--line);padding:3px 5px;text-align:left;${mark}">${esc(c)}</${tag}>`;
     }).join('')+'</tr>').join('')+
     '</table></div>';
@@ -4513,7 +4700,7 @@ async function renderSynopsis(){
   const editing = !!window.synEdit;
   let html = `<a class="srcbtn" style="margin-bottom:8px" href="${pdfUrl}" target="_blank" rel="noopener">Open the ${yr} Big Game Synopsis (PDF) ↗</a>${hubLink}`;
   // edit-mode toggle (only meaningful once unlocked; tap prompts for PIN)
-  html += `<button class="srcbtn" id="synEditToggle" style="margin-top:8px;${editing?'background:var(--gold);color:#1c2418;font-weight:700':''}">${editing?'✓ Done editing':'✎ Edit changes'}</button>`;
+  html += `<button class="srcbtn" id="synEditToggle" style="margin-top:8px;${editing?'background:var(--gold);color:var(--onaccent);font-weight:700':''}">${editing?'Done editing':ic('edit')+' Edit changes'}</button>`;
   if(editing) html += `<button class="srcbtn" id="synAddBtn" style="margin-top:8px">＋ Add a change the scanner missed</button>`;
   const scraped = (s.changes || []).map(e=>({...e, _id:synId(e), _manual:false}));
   const manual = (SYN_MANUAL || []).map(m=>({...m, _id:m.id, _manual:true}));
@@ -4521,7 +4708,7 @@ async function renderSynopsis(){
   const all = [...scraped, ...manual].sort((a,b)=>(a.p||0)-(b.p||0));
   const hiddenCount = scraped.filter(e=>SYN_EDITS[e._id]?.hide).length;
   html += `<div class="sechead" style="margin-top:18px">What changed this year</div>
-    <p class="help" style="margin-bottom:10px">${all.length ? `${fmt(scraped.length)} highlighted change${scraped.length===1?'':'s'} found${manual.length?` + ${manual.length} you added`:''}${hiddenCount&&!editing?`, ${hiddenCount} hidden`:''}${s.truncated ? ' (list capped for size)' : ''}. ${editing?'Tap a card to hide it, replace its text, or format it as a table. Edits are saved and survive future updates.':'Tap any change to open that page in the PDF; use your back button to return here.'}` : 'No highlighted changes were detected in this edition.'}</p>`;
+    <p class="help" style="margin-bottom:10px">${all.length ? `${fmt(scraped.length)} highlighted change${scraped.length===1?'':'s'} found${manual.length?` + ${manual.length} you added`:''}${hiddenCount&&!editing?`, ${hiddenCount} hidden`:''}${s.truncated ? ' (list capped for size)' : ''}. ${editing?'Tap a card to hide, edit or reformat it.':''}` : 'No highlighted changes were detected in this edition.'}</p>`;
   let lastKey = null;
   const shown = []; // entries actually rendered — these get AI summaries
   for(const e of all){
@@ -4544,7 +4731,7 @@ async function renderSynopsis(){
     else body = `<p class="plain" style="font-size:.87rem;line-height:1.55;margin:0">${markHl(e.ctx, e.hl)}</p>`;
     // AI plain-language summary slot, filled by loadAiSynopsis once answered
     if(!e._manual) body += `<div data-aisyn="${esc(id)}"></div>`;
-    const tag = e._manual ? '<span style="opacity:.7">＋ added</span>' : ((ov.text!=null||ov.table) ? '<span style="opacity:.7">✎ edited</span>' : '<span style="opacity:.7">Open in PDF ↗</span>');
+    const tag = e._manual ? '<span style="opacity:.7">added</span>' : ((ov.text!=null||ov.table) ? '<span style="opacity:.7">edited</span>' : '<span style="opacity:.7">Open in PDF ↗</span>');
     if(editing){
       const attr = e._manual ? `data-synmanual="${id}"` : `data-synedit="${id}"`;
       html += `<div class="card synchg" ${attr} style="${ov.hide?'opacity:.4':''}">
@@ -4612,7 +4799,7 @@ function openManualEditor(m){
       <div id="manTableWrap" style="${m.table?'':'display:none'}">
         <p class="help">Paste rows here. From the PDF (single-space columns)? Tap <b>Auto-split</b>. Or separate columns yourself with a | bar.</p>
         <textarea id="manTableIn" style="width:100%;min-height:140px;font-size:.85rem;padding:10px;border-radius:10px;font-family:monospace" placeholder="Paste rows from the PDF, then tap Auto-split below.">${esc(curTable)}</textarea>
-        <button class="btn" id="manAutoSplit" style="width:100%;margin-top:8px;font-size:.85rem;min-height:44px">⚡ Auto-split ODFW table</button>
+        <button class="btn" id="manAutoSplit" style="width:100%;margin-top:8px;font-size:.85rem;min-height:44px">Auto-split ODFW table</button>
         <div id="manTablePreview" style="margin-top:10px"></div>
       </div>
     </div>
@@ -4670,7 +4857,7 @@ function openManualEditor(m){
     if(!rows.length){ toast("Couldn't auto-detect columns — separate them with | bars instead",true); return; }
     tIn.value=rows.map(r=>r.join(' | ')).join('\n');
     renderPrev();
-    toast('Split into '+(rows.length-1)+' rows ✓');
+    toast('Split into '+(rows.length-1)+' rows');
   };
 
   $('#manSave').onclick=async()=>{
@@ -4723,7 +4910,7 @@ function openSynEditor(id, e){
       <div id="synTableWrap" style="${ov.table?'':'display:none'}">
         <p class="help">Paste the table rows here. If you paste straight from the PDF (columns look like single spaces), tap <b>Auto-split ODFW table</b> and it figures out the columns. Or separate columns yourself with a | bar.</p>
         <textarea id="synTableIn" style="width:100%;min-height:140px;font-size:.85rem;padding:10px;border-radius:10px;font-family:monospace" placeholder="Paste rows from the PDF, e.g.\nAD101 Aldrich 01 One buck with visible antler Oct. 3 - Oct. 14 1,100 NEW\n\n…then tap Auto-split ODFW table below.">${esc(curTable)}</textarea>
-        <button class="btn" id="synAutoSplit" style="width:100%;margin-top:8px;font-size:.85rem;min-height:44px">⚡ Auto-split ODFW table</button>
+        <button class="btn" id="synAutoSplit" style="width:100%;margin-top:8px;font-size:.85rem;min-height:44px">Auto-split ODFW table</button>
         <div id="synTablePreview" style="margin-top:10px"></div>
       </div>
     </div>
@@ -4771,7 +4958,7 @@ function openSynEditor(id, e){
     if(!rows.length){ toast("Couldn't auto-detect columns — separate them with | bars instead",true); return; }
     tIn.value=rows.map(r=>r.join(' | ')).join('\n');
     renderPrev();
-    toast('Split into '+(rows.length-1)+' rows ✓');
+    toast('Split into '+(rows.length-1)+' rows');
   };
 
   $('#synSave').onclick=async()=>{
@@ -4794,7 +4981,7 @@ function openSynEditor(id, e){
         const chk=await db.collection('meta').doc('synopsisEdits').get();
         const saved=chk.exists && chk.data().edits ? JSON.parse(chk.data().edits) : {};
         const ok = mode==='table' ? (saved[id]&&Array.isArray(saved[id].table)) : (saved[id]&&saved[id].text!=null);
-        toast(ok ? 'Saved ✓' : 'Saved but not stored — tell Claude',!ok);
+        toast(ok ? 'Saved' : 'Saved but not stored — tell Claude',!ok);
       }catch(_){ toast('Saved'); }
       closeDetail(); renderSynopsis();
     }
@@ -4857,7 +5044,7 @@ function wire(){
   const pso=$('#premSort'); if(pso) pso.onchange=()=>{ premSort=pso.value; renderPremium(); };
   const ADMIN_PIN='2325';
   window.ADMIN_PIN=ADMIN_PIN;
-  function openAdmin(){ showPage('admin'); }
+  function openAdmin(){ showPage('admin'); renderPushAdmin(); }
   function gate(){
     if(window.pinOk){ openAdmin(); return; }
     pinPrompt(pin=>{
@@ -4865,7 +5052,8 @@ function wire(){
       else toast('Wrong PIN',true);
     });
   }
-  $('#gearBtn').onclick=gate;
+  $('#gearBtn').onclick=openSettings;
+  $('#setOwner').onclick=()=>{ closeSettings(); gate(); };
   const al2=$('#adminLink2'); if(al2) al2.onclick=gate;
   $('#adminBack').onclick=()=>showPage('hunts');
   $('#shClose').onclick=closeDetail;
@@ -4877,12 +5065,14 @@ function wire(){
     if(e.key!=='Escape') return;
     if($('#confirmBox').classList.contains('open')){ $('#confirmNo').click(); return; }
     if($('#promptSheet').classList.contains('open')){ closePromptSheet(); return; }
+    if($('#filtSheet').classList.contains('open')){ closeFilters(); return; }
+    if($('#setSheet').classList.contains('open')){ closeSettings(); return; }
     if($('#mapSheet').classList.contains('open')){ closeMap(); return; }
     if($('#sheet').classList.contains('open')) closeDetail();
   });
   $('#shStar').onclick=()=>{ if(!sheetId)return; const [n,s]=sheetId.split('_'); toggleFav(n,s);
     const on=isFav(n,s);
-    $('#shStar').textContent=on?'★':'☆'; $('#shStar').classList.toggle('on',on);
+    $('#shStar').innerHTML=starIc(on); $('#shStar').classList.toggle('on',on);
     $('#shStar').setAttribute('aria-pressed',on);
     renderCards(); renderMyList(); };
   // filters
@@ -4894,6 +5084,15 @@ function wire(){
   $('#fSort').value=P.sort;  $('#fSort').onchange=e=>{P.sort=e.target.value;savePrefs();renderCards();};
   $('#fCanDraw').checked=P.canDraw; $('#fCanDraw').onchange=e=>{P.canDraw=e.target.checked;savePrefs();renderCards();};
   $('#spBtn').onclick=()=>{const p=$('#spPanel');p.style.display=p.style.display==='none'?'block':'none';};
+  $('#filtBtn').onclick=openFilters;
+  $('#filtClose').onclick=closeFilters;
+  $('#filtReset').onclick=()=>{
+    P.wep='all'; P.canDraw=false; P.specialOnly=false;
+    Object.keys(P.specialShow).forEach(k=>{ P.specialShow[k]=(k!=='youth'); });
+    S.yearPinned=false; S.selectedYear=yList()[0]; applyAiOverrides(S.selectedYear);
+    $('#fWeapon').value='all'; $('#fCanDraw').checked=false; $('#spOnly').checked=false;
+    savePrefs(); saveLocal(); renderSpChecks(); spSum(); renderAll();
+  };
   $('#spOnly').checked=P.specialOnly;
   $('#spOnly').onchange=e=>{P.specialOnly=e.target.checked;savePrefs();spSum();renderCards();};
   const renderSpChecks=()=>{
@@ -4914,7 +5113,7 @@ function wire(){
   // applyAiOverrides is year-scoped, so switching seasons has to re-run it —
   // otherwise the owner's audit resolutions silently stop applying the moment
   // anyone looks at a different year.
-  $('#fYear').onchange=e=>{S.selectedYear=e.target.value;applyAiOverrides(S.selectedYear);saveLocal();renderCards();renderMyList();};
+  $('#fYear').onchange=e=>{S.selectedYear=e.target.value; S.yearPinned=e.target.value!==yList()[0];applyAiOverrides(S.selectedYear);saveLocal();renderCards();renderMyList();};
   const rfd=$('#btnRefreshData');
   if(rfd) rfd.onclick=async ()=>{ rfd.disabled=true; rfd.textContent='Refreshing…';
     await refreshData(); rfd.disabled=false; rfd.textContent='↻ Refresh data now'; };
@@ -4937,7 +5136,7 @@ function wire(){
       try{
         const res=await aiBackfill((done,total)=>{ bfBtn.textContent='Queuing… '+done+' / '+total; }, true);
         if(res.error){ toast('Couldn\'t reach the cloud', true); }
-        else if(!res.total){ toast('Everything is already in the queue ✓'); }
+        else if(!res.total){ toast('Everything is already in the queue'); }
         else toast('Queued '+res.written+' question'+(res.written===1?'':'s')+' — fresh answers will replace the old ones as they arrive');
         if(res.written) aiKick(0);
       }catch(e){ toast('Couldn\'t build the queue: '+e.message, true); }
@@ -4956,7 +5155,7 @@ function wire(){
     try{
       await db.collection('meta').doc('aiState').set({ userPaused: next }, { merge: true });
       _aiState=Object.assign({}, _aiState, { userPaused: next }); _aiStateAt=Date.now();
-      toast(next?'Queue paused — nothing will be asked until you resume':'Queue resumed ✓');
+      toast(next?'Queue paused — nothing will be asked until you resume':'Queue resumed');
       if(!next) aiKick(0);
     }catch(e){ toast('Couldn\'t save — check connection', true); }
     renderAiAdmin();
@@ -4982,7 +5181,7 @@ function wire(){
         let dd={}; try{ dd=JSON.parse(d.data().dest||'{}'); }catch(e){}
         return dd.t==='ans' && want.has(dd.hk);
       });
-      if(!hit.length){ toast('Those hunts are already answered ✓'); }
+      if(!hit.length){ toast('Those hunts are already answered'); }
       else {
         // An hour ago, not epoch: aiClaimNext() deletes failed items older than
         // a day, and a tiny createdAt would make a prioritised item look
@@ -5054,7 +5253,7 @@ function wire(){
       saveLocal(); renderAll(); renderAdmin();
       $('#regsSave').textContent='Saving…'; $('#regsSave').disabled=true;
       const ok=await fbSaveSeasons(year, aiCleanSeasons(year, yd.seasons));
-      toast(ok?`Saved ${n} season/bag entries ✓ — spike & whitetail tags will show now`:'Cloud save failed', !ok);
+      toast(ok?`Saved ${n} season/bag entries — spike & whitetail tags will show now`:'Cloud save failed', !ok);
       $('#regsPaste').value=''; pv.innerHTML='';
     };
   };
@@ -5081,7 +5280,10 @@ async function init(firstRun){
   const data=await fbLoad((year, yd)=>{
     S.years[year]={hunts:yd.hunts,harvestData:yd.harvestData,seasons:yd.seasons||{},choices:yd.choices||{},premium:yd.premium||{},files:S.years[year]?.files||{}};
     applyHarvest(year);
-    if(!S.selectedYear){ S.selectedYear=yList()[0]; S.pendingYear=S.selectedYear; }
+    // Seasons arrive oldest-first. This used to lock in whichever arrived
+    // first — 2022 — and save it, so every fresh install showed four-year-old
+    // draw odds as current. Unless the user picked a year, follow the newest.
+    if(!S.yearPinned){ S.selectedYear=yList()[0]; if(!S.pendingYear) S.pendingYear=S.selectedYear; }
     // only auto-render early if the user had nothing to look at yet
     if(firstRunEmpty(before)){ shownEarly=true; renderAll(); }
   });
@@ -5091,20 +5293,20 @@ async function init(firstRun){
       S.years[y]={hunts:data[y].hunts,harvestData:data[y].harvestData,seasons:data[y].seasons||{},choices:data[y].choices||{},premium:data[y].premium||{},files:localFiles};
       applyHarvest(y);
     }
-    if(!S.selectedYear||!S.years[S.selectedYear]) S.selectedYear=yList()[0];
+    if(!S.yearPinned||!S.selectedYear||!S.years[S.selectedYear]) S.selectedYear=yList()[0];
     if(!S.pendingYear) S.pendingYear=S.selectedYear;
     await aiOverrides(true).catch(()=>{});
     applyAiOverrides(S.selectedYear);
     saveLocal(); renderAll();
-    banner('ok','Cloud connected ✓',false);
+    banner('ok','Cloud connected',false);
     const changed=diffSnapshot(before);
     const m=await fbLoadAutoMeta();
     const checkStr=m&&(m.lastRun?.toDate?m.lastRun.toDate().toLocaleDateString():m.lastRunStr)||null;
     if(changed.length && !firstRunEmpty(before)){
-      setSyncNote('new',`✓ New data was added for ${changed.join(', ')} — you're seeing the latest.`,true);
+      setSyncNote('new',`New data for ${changed.join(', ')} is loaded.`,true);
     } else {
       const extra=m&&/no new data/.test(m.summary||'')?` ODFW checked ${checkStr}: no new reports yet.`:(checkStr?` Last ODFW check: ${checkStr}.`:'');
-      setSyncNote('ok',`✓ You have the latest data (newest season: ${yList()[0]}).${extra}`,true);
+      setSyncNote('ok',`Up to date (newest season: ${yList()[0]}).${extra}`,true);
     }
   } else if(yList().length){
     setSyncNote('err','Couldn\'t reach the cloud — showing this device\'s saved copy.',true);
@@ -5123,16 +5325,310 @@ function renderDeadline(){
   let show=null, urgent=false;
   if(now<=dl){
     const days=Math.ceil((dl-now)/86400000);
-    if(days<=75){ show=`⏰ Controlled hunt applications are due May 15 — ${days} day${days===1?'':'s'} left to put in.`; urgent=days<=14; }
+    if(days<=75){ show=`Applications due May 15 · ${days} day${days===1?'':'s'} left`; urgent=days<=14; }
   } else {
     const results=new Date(y,5,20);
-    if(now<results) show=`Applications for ${y} are closed. Draw results usually post around June 20 — good luck!`;
+    if(now<results) show=`${y} applications are closed. Results usually post around June 20.`;
   }
   if(show){ el.style.display='block'; el.textContent=show;
     if(urgent){ el.style.background='var(--badbg)'; el.style.color='var(--bad)'; } }
   else el.style.display='none';
 }
 renderDeadline();
+
+// ─── INSTALL GATE ─────────────────────────────────────────────────────────────
+// The app only runs from the home screen (owner's decision). In a browser tab
+// the head script hides everything but #installGate; this fills in the steps
+// for whatever device and browser is actually in front of the user.
+const IS_INSTALLED = document.documentElement.classList.contains('installed');
+function renderInstallGate(justInstalled){
+  const el = $('#igBody'); if (!el) return;
+  const ua = navigator.userAgent;
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  // Facebook, Instagram, Messages link previews etc. can't install anything.
+  const inApp = /FBAN|FBAV|Instagram|Line\/|Snapchat|; wv\)|GSA\//.test(ua);
+  const iosOther = iOS && /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  const firefox = !iOS && /Firefox\//.test(ua);
+  const macSafari = !iOS && /Macintosh/.test(ua) && /Version\/[\d.]+.*Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua);
+  const evt = window.__bip || null;
+  const steps = items => '<ol class="steps">' + items.map(t => '<li><span>' + t + '</span></li>').join('') + '</ol>';
+  let h;
+  if (justInstalled) {
+    h = '<div class="banner ok">' + ic('check') + '<span>Installed. Close this tab and open <strong>Hunt Planner</strong> from your home screen or app list.</span></div>';
+  } else if (inApp) {
+    h = '<p>This in-app browser can\'t add apps to your home screen.</p>' + steps([
+      'Tap ' + ic('more') + ' or the share menu in this browser',
+      'Choose <strong>Open in Safari</strong> or <strong>Open in browser</strong>',
+      'Follow the steps on that page']) +
+      '<button class="btn" id="igCopy">Copy link</button>';
+  } else if (iOS) {
+    h = steps([
+      'Tap <strong>Share</strong> ' + ic('share') + (iosOther
+        ? ' at the top right of the address bar'
+        : ' in Safari\'s toolbar, or in the ' + ic('more') + ' menu next to the address bar'),
+      'Scroll down and tap <strong>Add to Home Screen</strong> ' + ic('addsq'),
+      'Open <strong>Hunt Planner</strong> from your home screen']);
+  } else if (evt) {
+    h = '<button class="btn primary" id="igInstall">' + ic('addsq') + ' Install Hunt Planner</button>' +
+      '<p class="fine">Then open it from your home screen or app list.</p>';
+  } else if (android) {
+    h = steps([
+      'Tap the menu ' + ic('dots') + ' at the top right',
+      'Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>',
+      'Open <strong>Hunt Planner</strong> from your home screen']);
+  } else if (macSafari) {
+    h = steps(['In the menu bar choose <strong>File › Add to Dock</strong>', 'Open <strong>Hunt Planner</strong> from the Dock']);
+  } else if (firefox) {
+    h = '<p>Firefox can\'t install web apps. Open this page in Chrome, Edge or Safari and install it from there.</p>' +
+      '<button class="btn" id="igCopy">Copy link</button>';
+  } else {
+    h = steps([
+      'Click the install icon at the right end of the address bar (or the browser menu › <strong>Install</strong>)',
+      'Open <strong>Hunt Planner</strong> from your apps']);
+  }
+  el.innerHTML = h;
+  const ib = $('#igInstall');
+  if (ib) ib.onclick = async () => {
+    const e = window.__bip; if (!e) return renderInstallGate();
+    e.prompt();
+    try { const c = await e.userChoice; if (c && c.outcome === 'accepted') { window.__bip = null; renderInstallGate(true); } } catch (_) {}
+  };
+  const cb = $('#igCopy');
+  if (cb) cb.onclick = () => navigator.clipboard.writeText(location.href.split('#')[0])
+    .then(() => toast('Link copied'), () => toast('Couldn\'t copy. Long-press the address bar instead.', true));
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__bip = e; if (!IS_INSTALLED) renderInstallGate(); });
+addEventListener('appinstalled', () => { window.__bip = null; if (!IS_INSTALLED) renderInstallGate(true); });
+
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
+// Optional, asked once at first launch, switchable any time in Settings.
+// Web Push: the phone subscribes with the VAPID public key in meta/push, the
+// subscription and this device's choices land in push_subs/{hash}, and the
+// nightly GitHub job (scripts/notify.mjs) signs and sends. The private key
+// lives only in the repo's Actions secrets; the owner creates the pair on their
+// own phone in Owner tools, so it never passes through anyone else.
+const NF_KEY = 'ohp_notif_v1';
+const NF_DEFAULT = { asked: false, on: false, cats: { deadline: true, data: true, answers: true } };
+function nfLoad() {
+  try { const o = JSON.parse(localStorage.getItem(NF_KEY) || '{}');
+    return Object.assign({}, NF_DEFAULT, o, { cats: Object.assign({}, NF_DEFAULT.cats, o.cats || {}) }); }
+  catch (e) { return JSON.parse(JSON.stringify(NF_DEFAULT)); }
+}
+function nfSave(o) { try { localStorage.setItem(NF_KEY, JSON.stringify(o)); } catch (e) {} }
+// iPhone only exposes PushManager to home-screen apps on iOS 16.4+.
+const nfSupported = () => 'serviceWorker' in navigator && !!window.PushManager && !!window.Notification;
+let _pushCfg = null;
+async function pushCfg(force) {
+  if (_pushCfg && !force) return _pushCfg;
+  if (!db) return _pushCfg || {};
+  try { const d = await db.collection('meta').doc('push').get(); _pushCfg = d.exists ? d.data() : {}; }
+  catch (e) { _pushCfg = _pushCfg || {}; }
+  return _pushCfg;
+}
+const b64uToBytes = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4);
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const bytesToB64u = b => btoa(String.fromCharCode.apply(null, Array.from(new Uint8Array(b))))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function nfDocId(endpoint) {
+  return bytesToB64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))).slice(0, 32);
+}
+const nfDevice = () => { const ua = navigator.userAgent;
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other'; };
+// Subscribe or refresh, and record this device's choices plus the hunts it
+// cares about (saved + on the application slate). Safe to call repeatedly.
+async function nfSync() {
+  const o = nfLoad();
+  if (!o.on || !nfSupported() || Notification.permission !== 'granted' || !db) return false;
+  const cfg = await pushCfg();
+  if (!cfg.publicKey) return false;   // owner hasn't created keys yet; retried every launch
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  // New keys: a subscription bound to the old key would be refused by the push service.
+  if (sub && o.key && o.key !== cfg.publicKey) {
+    try { await db.collection('push_subs').doc(await nfDocId(sub.endpoint)).delete(); } catch (e) {}
+    await sub.unsubscribe().catch(() => {}); sub = null;
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(cfg.publicKey) });
+  // Saved hunts plus the application slate, with names so a notification can
+  // say "231 Metolius" rather than a bare key.
+  const names = {};
+  loadFavs().forEach(f => { names[f.huntNum + '_' + f.species] = f.huntName || ''; });
+  const plan = loadPlan();
+  ['deer', 'elk'].forEach(sp => (plan[sp] || []).forEach(k => { if (!k) return;
+    const [n, s2] = k.split('|'), hk = n + '_' + s2;
+    if (!(hk in names)) names[hk] = (getH().find(h => h.huntNum === n && h.species === s2) || {}).huntName || ''; }));
+  const favs = Object.keys(names).slice(0, 150);
+  await db.collection('push_subs').doc(await nfDocId(sub.endpoint)).set({
+    sub: JSON.stringify(sub.toJSON()), cats: o.cats, favs,
+    names: JSON.stringify(Object.fromEntries(favs.map(k => [k, String(names[k]).slice(0, 40)]))),
+    key: cfg.publicKey, device: nfDevice(), seen: Date.now()
+  });
+  o.key = cfg.publicKey; nfSave(o);
+  return true;
+}
+let _nfT = null;
+function nfResync() { clearTimeout(_nfT); _nfT = setTimeout(() => { nfSync().catch(() => {}); }, 2000); }
+// Must be called straight from a tap: iOS only shows its permission prompt in
+// response to a user gesture, so requestPermission is the first thing awaited.
+async function nfTurnOn() {
+  if (!nfSupported()) return { ok: false, why: 'unsupported' };
+  let perm = Notification.permission;
+  if (perm === 'default') perm = await Notification.requestPermission();
+  const o = nfLoad(); o.asked = true;
+  if (perm !== 'granted') { o.on = false; nfSave(o); return { ok: false, why: perm === 'denied' ? 'denied' : 'dismissed' }; }
+  o.on = true; nfSave(o);
+  // A local notification right away proves the permission works on this phone,
+  // without waiting for a night's run or for the owner's key setup.
+  try { const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('Notifications are on', { body: 'You\'ll hear from Hunt Planner before the deadline and when new data lands.', icon: 'icon-192.png', tag: 'nf-on' }); } catch (e) {}
+  try { await nfSync(); } catch (e) { console.warn('[push] subscribe failed', e); }
+  return { ok: true };
+}
+async function nfTurnOff() {
+  const o = nfLoad(); o.on = false; o.asked = true; nfSave(o);
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+    if (sub) { if (db) await db.collection('push_subs').doc(await nfDocId(sub.endpoint)).delete().catch(() => {}); await sub.unsubscribe(); } }
+  catch (e) {}
+}
+const NF_BLOCKED_HELP = () => /iPhone|iPad/.test(navigator.userAgent)
+  ? 'Notifications are blocked for Hunt Planner. To allow them: open the iPhone Settings app › Notifications › Hunt Planner › Allow Notifications.'
+  : /Android/.test(navigator.userAgent)
+    ? 'Notifications are blocked for Hunt Planner. To allow them: long-press the app icon › App info › Notifications.'
+    : 'Notifications are blocked for this app in your browser settings.';
+async function paintNotifSettings() {
+  const m = $('#nfMaster'); if (!m) return;
+  const o = nfLoad(), sup = nfSupported(), perm = sup ? Notification.permission : 'unsupported';
+  const on = sup && o.on && perm === 'granted';
+  m.checked = on; m.disabled = !sup;
+  $$('#nfCats [data-nfcat]').forEach(c => { c.checked = !!o.cats[c.dataset.nfcat]; c.disabled = !on; });
+  $('#nfCats').style.opacity = on ? '1' : '.45';
+  let status = 'Off', help = '';
+  if (!sup) { status = 'Not available'; help = /iPhone|iPad/.test(navigator.userAgent) ? 'Needs iOS 16.4 or newer.' : 'This browser doesn\'t support notifications.'; }
+  else if (perm === 'denied') { status = 'Blocked'; help = NF_BLOCKED_HELP(); }
+  else if (on) {
+    status = 'On';
+    const cfg = await pushCfg();
+    if (!cfg.publicKey) help = 'You\'re signed up. Notifications start once setup is finished in Owner tools.';
+  }
+  $('#nfStatus').textContent = status; $('#nfHelp').textContent = help;
+}
+function openSettings() {
+  _lastFocus = document.activeElement;
+  $('#setVer').textContent = ($('.ver') || {}).textContent || '';
+  $('#setPts').innerHTML = (P.deerPts !== null || P.elkPts !== null)
+    ? 'Deer <strong>' + (P.deerPts ?? '—') + '</strong> · Elk <strong>' + (P.elkPts ?? '—') + '</strong>'
+    : 'Not set';
+  paintNotifSettings();
+  $('#setSheet').classList.add('open'); syncSheets(); $('#setClose').focus({ preventScroll: true });
+}
+function closeSettings() {
+  $('#setSheet').classList.remove('open'); syncSheets();
+  if (_lastFocus && document.contains(_lastFocus)) try { _lastFocus.focus(); } catch (e) {}
+  _lastFocus = null;
+}
+function wireNotifications() {
+  const m = $('#nfMaster');
+  m.onchange = async () => {
+    if (m.checked) {
+      const r = await nfTurnOn();
+      if (!r.ok && r.why === 'denied') toast('Blocked in your phone\'s settings. See the note below.', true);
+    } else await nfTurnOff();
+    paintNotifSettings();
+  };
+  $$('#nfCats [data-nfcat]').forEach(c => c.onchange = () => {
+    const o = nfLoad(); o.cats[c.dataset.nfcat] = c.checked; nfSave(o); nfResync();
+  });
+  $('#naYes').onclick = async () => {
+    const r = await nfTurnOn();
+    $('#notifAsk').hidden = true;
+    if (!r.ok) toast(r.why === 'denied' ? 'No problem. You can turn them on later in Settings.' : 'Skipped. You can turn them on in Settings.');
+  };
+  $('#naNo').onclick = () => { const o = nfLoad(); o.asked = true; o.on = false; nfSave(o); $('#notifAsk').hidden = true; };
+  $('#setClose').onclick = closeSettings;
+  $('#setPtsEdit').onclick = () => { closeSettings(); showPage('hunts'); P.ptsSet = false; savePrefs(); renderPts(); window.scrollTo(0, 0); };
+}
+// First launch of the installed app: ask once. Skip the question on a device
+// that can't receive push — asking for something we can't deliver is worse.
+function maybeAskNotifications() {
+  const o = nfLoad();
+  if (o.asked) { if (o.on) nfSync().catch(() => {}); return; }
+  if (!nfSupported() || Notification.permission === 'denied') { o.asked = true; nfSave(o); return; }
+  if (Notification.permission === 'granted') { o.asked = true; o.on = true; nfSave(o); nfSync().catch(() => {}); return; }
+  $('#notifAsk').hidden = false;
+  $('#naYes').focus({ preventScroll: true });
+}
+// Notifications deep-link to a hunt with #hunt=231_elk.
+function handleDeepLink() {
+  const m = /#hunt=([\w-]+_(?:deer|elk))/.exec(location.hash);
+  if (!m || !getH().length) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openDetail(m[1]);
+}
+
+// ── owner: create the key pair on this phone ────────────────────────────────
+// The public half goes to meta/push for every device; the private half is
+// shown once, here, to paste into GitHub. It is not stored anywhere.
+async function vapidGenerate() {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const raw = await crypto.subtle.exportKey('raw', kp.publicKey);      // 65 bytes, uncompressed
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  return { publicKey: bytesToB64u(raw), privateKey: jwk.d };
+}
+async function pushSubCount() {
+  try {
+    const url = 'https://firestore.googleapis.com/v1/projects/' + FB_CONFIG.projectId +
+      '/databases/(default)/documents:runAggregationQuery?key=' + encodeURIComponent(FB_CONFIG.apiKey);
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'push_subs' }] }, aggregations: [{ alias: 'n', count: {} }] } }) });
+    const j = await res.json();
+    return Number((((j[0] || {}).result || {}).aggregateFields || {}).n?.integerValue || 0);
+  } catch (e) { return null; }
+}
+const GH_SECRET_URL = 'https://github.com/Jeells96/ODFW/settings/secrets/actions/new';
+async function renderPushAdmin(fresh) {
+  const el = $('#pushAdmin'); if (!el) return;
+  if (!db) { el.textContent = 'Needs a connection.'; return; }
+  const cfg = await pushCfg(true), n = await pushSubCount();
+  const devices = n === null ? '' : n + ' device' + (n === 1 ? '' : 's') + ' signed up.';
+  if (fresh) {
+    el.innerHTML =
+      '<p style="margin:0 0 10px;color:var(--text)">Keys created. One step left: put the private key in GitHub so the nightly job can send.</p>' +
+      '<ol class="steps">' +
+      '<li><span>Copy this key<br><textarea class="keybox" id="pkBox" rows="2" readonly>' + esc(fresh) + '</textarea>' +
+      '<button class="bmini" id="pkCopy" style="margin-top:6px">Copy key</button></span></li>' +
+      '<li><span><a href="' + GH_SECRET_URL + '" target="_blank" rel="noopener">Open GitHub\'s new-secret page</a> (sign in if asked)</span></li>' +
+      '<li><span>Name it <code>VAPID_PRIVATE_KEY</code>, paste the key, tap <strong>Add secret</strong></span></li></ol>' +
+      '<p class="help">The key isn\'t saved anywhere else. If you lose it before step 3, tap Start over.</p>' +
+      '<button class="bmini" id="pkRedo" style="margin-top:8px">Start over</button>';
+    $('#pkCopy').onclick = () => navigator.clipboard.writeText(fresh).then(() => toast('Key copied'), () => { $('#pkBox').select(); toast('Select the key and copy it', true); });
+  } else if (!cfg.publicKey) {
+    el.innerHTML = '<p style="margin:0 0 10px">Notifications need a key pair before anything can be sent. ' +
+      'Create it here; you\'ll paste one half into GitHub. ' + devices + '</p>' +
+      '<button class="btn primary" id="pkMake" style="width:100%">Create notification keys</button>';
+  } else {
+    const ok = cfg.senderOk === true;
+    el.innerHTML =
+      '<div class="statusline" style="color:' + (ok ? 'var(--good)' : 'var(--warn)') + '">' +
+      (ok ? 'Sending works.' : esc(cfg.senderNote || 'Waiting for the nightly job to confirm the GitHub secret.')) + '</div>' +
+      (devices ? '<div class="statusline">' + devices + '</div>' : '') +
+      (cfg.lastSent ? '<div class="statusline">Last sent ' + esc(new Date(cfg.lastSent).toLocaleDateString()) + ': ' + esc(cfg.lastSentWhat || '') + '</div>' : '') +
+      (cfg.senderAt ? '<div class="statusline">Nightly check ' + esc(aiAgo(cfg.senderAt)) + '</div>' : '') +
+      '<button class="bmini" id="pkRedo" style="margin-top:10px">Make new keys</button>';
+  }
+  const mk = $('#pkMake'), rd = $('#pkRedo');
+  const make = async () => {
+    try {
+      const k = await vapidGenerate();
+      await db.collection('meta').doc('push').set({ publicKey: k.publicKey, createdAt: Date.now(), senderOk: false,
+        senderNote: 'Waiting for the VAPID_PRIVATE_KEY secret in GitHub.' }, { merge: true });
+      _pushCfg = null;
+      renderPushAdmin(k.privateKey);
+    } catch (e) { toast('Couldn\'t create keys: ' + e.message, true); }
+  };
+  if (mk) mk.onclick = make;
+  if (rd) rd.onclick = () => confirm2('Make new keys? Every device re-subscribes automatically next time it opens, and you\'ll need to replace the GitHub secret.', make);
+}
 
 // ─── OFFLINE ──────────────────────────────────────────────────────────────────
 // Register the service worker so the app opens with no signal. Hunt data
@@ -5157,10 +5653,17 @@ if ('serviceWorker' in navigator) {
 }
 
 wire();
-init(true);
-// Drain any AI questions other devices left queued — this device may be the
-// first one online since the free-tier quota reset.
-setTimeout(()=>aiKick(0), 6000);
+wireNotifications();
+if (IS_INSTALLED) {
+  init(true).then(handleDeepLink);
+  maybeAskNotifications();
+  // Drain any AI questions other devices left queued — this device may be the
+  // first one online since the free-tier quota reset.
+  setTimeout(()=>aiKick(0), 6000);
+} else {
+  // A browser tab gets the install screen only: no hunt data download, no AI.
+  renderInstallGate();
+}
 </script>
 </body>
 </html>

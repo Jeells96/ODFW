@@ -16,7 +16,7 @@
 //                            stale cache; the app has its own offline path.
 //
 // Bump CACHE when the shell changes — old caches are dropped on activate.
-const CACHE = 'ohp-v7.18.0';
+const CACHE = 'ohp-v7.19.0';
 
 const SHELL = [
   './',
@@ -64,6 +64,36 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('message', e => {
   if (e.data === 'skipWaiting') self.skipWaiting();
+});
+
+// Push from the nightly job (scripts/notify.mjs). The payload is JSON:
+// { title, body, url, tag }. A malformed one still shows something rather
+// than nothing — iOS revokes push for apps that receive one and stay silent.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Hunt Planner', {
+    body: d.body || '', icon: 'icon-192.png', tag: d.tag || undefined,
+    data: { url: d.url || './' }
+  }));
+});
+
+// Tapping a notification: reuse an open window if there is one, else open the
+// app, and land on the URL it carries (e.g. ./#hunt=231_elk).
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if ('focus' in w) {
+        await w.focus();
+        if (url !== w.url && 'navigate' in w) await w.navigate(url).catch(() => {});
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(url);
+  })());
 });
 
 self.addEventListener('fetch', e => {

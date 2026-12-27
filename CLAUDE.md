@@ -24,6 +24,21 @@ whatever is on `main` is what the family sees.
   switching later means `git checkout` refuses (or a stash pop conflicts),
   because the branch tip is behind the merge commit.
 
+## Owner's product rules
+
+- **Don't over-explain to hunters.** The family knows how points, choices and
+  draws work. Show the number, not a paragraph about it. No "drawing this as
+  your 1st choice spends all your points…" style callouts. Owner tools can
+  keep instructions; hunter-facing screens should read like a field guide.
+- **The app only runs installed** (home screen / installed PWA). A browser tab
+  gets the install screen (`#installGate`, platform-specific steps from
+  `renderInstallGate()`); the decision is made in a `<head>` script before
+  first paint, and a tab never downloads hunt data.
+- **Notifications are optional.** Asked once on first launch (`#notifAsk`,
+  our own screen before the system prompt — a "Don't Allow" on iOS can't be
+  re-asked), changeable any time in Settings (gear icon). Never make them a
+  requirement.
+
 ## Layout
 
 - `index.html` — the entire app: styles, markup, and one inline script.
@@ -32,6 +47,9 @@ whatever is on `main` is what the family sees.
   assets, never caches Firestore or Gemini.
 - `scripts/fetch-odfw.mjs` — monthly ODFW scraper (draw XLSX + harvest PDF).
 - `scripts/ai-queue.mjs` — headless Gemini queue drainer for the nightly Action.
+- `scripts/notify.mjs` — web push sender, run by the nightly job after the
+  drain. Deadline reminders (May 1/12/15, ~June 20), new ODFW data, answers
+  for saved hunts. Dedupes via `meta/pushState`, reports to `meta/push`.
 - `scripts/scrape-synopsis.py` — pulls yellow-highlighted changes out of the
   Big Game Synopsis PDF.
 
@@ -82,5 +100,20 @@ whatever is on `main` is what the family sees.
 - **The Gemini key is intentionally in the client.** Free tier, no billing
   attached — the owner's explicit choice. It is base64-wrapped only because
   GitHub push protection blocks the literal string. Same for `scripts/ai-queue.mjs`.
+- **Push keys.** The VAPID public key is `meta/push.publicKey`; the private key
+  is ONLY the repo secret `VAPID_PRIVATE_KEY`. The owner creates the pair in
+  Owner tools on their own phone and pastes the private half into GitHub —
+  it must never be committed, logged, or pass through chat. The sandbox's
+  GitHub proxy blocks the Actions secrets API, so don't try to set it from
+  here. `notify.mjs` checks the secret matches the public key and reports a
+  mismatch to Owner tools instead of failing silently.
+- **Design tokens keep their old names.** `--gold` is the accent (blaze
+  orange), `--card2` an inset surface, `--onaccent` text on the accent. Inline
+  styles across the script reference these, so change values, not names.
+  Icons come from the SVG sprite at the top of `<body>` via `ic('name')` —
+  don't reintroduce emoji as icons.
+- **Season default.** Seasons load oldest-first; unless `S.yearPinned`, the
+  app follows the newest. The old code locked in whichever loaded first (2022)
+  and every fresh install showed four-year-old odds as current.
 - **AI text is untrusted.** Always render it through `aiHtml()` (escape first,
   then format), never raw into `innerHTML`.
