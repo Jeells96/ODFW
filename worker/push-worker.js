@@ -144,11 +144,13 @@ async function answersSince(ms) {
   const res = await fetch(`${BASE}:runQuery?key=${API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ structuredQuery: {
       from: [{ collectionId: 'ai_answers' }],
-      select: { fields: [{ fieldPath: 'huntKey' }, { fieldPath: 'at' }] },
+      select: { fields: [{ fieldPath: 'huntKey' }, { fieldPath: 'at' }, { fieldPath: 'grounded' }, { fieldPath: 'src' }] },
       where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN', value: { integerValue: String(Math.floor(ms)) } } }
     } }) });
   if (!res.ok) throw new Error(`answers query: ${res.status}`);
-  return (await res.json()).filter(r => r.document).map(r => fieldsOf(r.document));
+  // Only answers the app will show — ones citing web sources — are news.
+  const sourced = a => { if (a.grounded !== true) return false; try { return JSON.parse(a.src || '[]').length > 0; } catch (_) { return false; } };
+  return (await res.json()).filter(r => r.document).map(r => fieldsOf(r.document)).filter(sourced);
 }
 
 // ── what is due ─────────────────────────────────────────────────────────────

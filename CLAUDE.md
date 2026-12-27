@@ -118,6 +118,21 @@ whatever is on `main` is what the family sees.
   styles across the script reference these, so change values, not names.
   Icons come from the SVG sprite at the top of `<body>` via `ic('name')` —
   don't reintroduce emoji as icons.
+- **ODFW's per-point rows count only the preference-point pass.** Random-draw
+  winners (~25% of tags) appear only in the hunt totals, so a per-point drawn
+  rate is a MINIMUM (shown with "≥"), the 0-point row always reads 0, and a
+  hunt where total drawn = total applicants means everyone drew at every level
+  (sure tag at 0). `derive()` (app and scraper) and `oddsInfo()` encode this;
+  verified against all 462 hunts in the 2026 files. Never present a blended or
+  modelled odds number: random winners skew low-point, so an even split is wrong.
+- **Facts, not projections.** Show what ODFW reported for the selected season.
+  No estimates, trend predictions, "this year" promises, or interpretations
+  stated as fact. A dash beats a guessed number.
+- **AI answers are shown only if they cite web sources** (`aiSourced()`). Hunt
+  questions are queued with `needSrc: true`: the engine never falls back to a
+  plain (unsearched) answer, a reply with no sources fails the item, and a
+  daily search-quota wall pauses until midnight Pacific. Unsourced answers are
+  re-asked under `<hunt>__<q>__src`. The Q&A box was removed for the same reason.
 - **Season default.** Seasons load oldest-first; unless `S.yearPinned`, the
   app follows the newest. The old code locked in whichever loaded first (2022)
   and every fresh install showed four-year-old odds as current.

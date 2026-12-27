@@ -39,13 +39,24 @@ function weapon(num, name) {
 }
 function derive(h) {
   h.pointBreakdown.sort((a, b) => b.points - a.points);
+  // Mirrors index.html. ODFW's per-point rows count only the preference-point
+  // pass; random-draw winners appear only in the totals. When every applicant
+  // drew (total drawn = total apps), every point level, including 0, got a tag.
+  const byPts = h.pointBreakdown.reduce((s, t) => s + (t.resDrawn || 0) + (t.nrDrawn || 0), 0);
+  const known = h.totalDrawn != null && h.totalApps != null;
+  h.randomTags = known ? Math.max(0, h.totalDrawn - byPts) : 0;
+  h.randomPool = known ? Math.max(0, h.totalApps - byPts) : 0;
+  h.allDrew = known && h.totalApps > 0 && h.totalDrawn >= h.totalApps;
   let pts100 = null, minPts = null;
-  // Mirrors index.html: a sure-tag level only counts if every tier above it
-  // also drew out, so stop at the first tier that had applicants and didn't.
-  for (const p of h.pointBreakdown) {
-    if (p.resApps <= 0) continue;
-    if (p.resDrawn >= p.resApps) pts100 = p.points;
-    else break;
+  if (h.allDrew) {
+    const lows = h.pointBreakdown.filter(p => p.resApps > 0);
+    pts100 = lows.length ? lows[lows.length - 1].points : 0;
+  } else {
+    for (const p of h.pointBreakdown) {
+      if (p.resApps <= 0) continue;
+      if (p.resDrawn >= p.resApps) pts100 = p.points;
+      else break;
+    }
   }
   for (const p of h.pointBreakdown) if (p.resDrawn > 0) minPts = p.points;
   h.pts100 = pts100; h.minPointsToDraw = minPts;

@@ -93,6 +93,7 @@ async function listQueue() {
       claimedAt: gv(f.claimedAt) || 0,
       failedAt: gv(f.failedAt) || 0,
       search: !!gv(f.search),
+      needSrc: !!gv(f.needSrc),
       maxTokens: gv(f.maxTokens) || MAX_TOKENS,
       prompt: gv(f.prompt) || '',
       dest: gv(f.dest) || '{}'
@@ -111,6 +112,11 @@ async function getAiState() {
     st['groundOff' + ki] = gv(f['groundOff' + ki]) || '';
   }
   return st;
+}
+function msToPacificMidnight() {
+  const p = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+  const next = new Date(p); next.setHours(24, 0, 0, 0);
+  return Math.max(60000, next - p);
 }
 async function pauseAll(ms, why) {
   await fs_('PATCH', `meta/aiState?${mask(['pausedUntil', 'pauseWhy'])}`,
@@ -151,12 +157,18 @@ async function aiCallKey(ki, prompt, search, opts = {}) {
   let lastBusy = null, lastQuota = null;
   for (let mi = opts._model || 0; mi < AI_MODELS.length; mi++) {
     const wantSearch = search && !_groundOut.has(`${ki}:${mi}`);
+    // Sources required and this model already refused to search: skip it
+    // rather than send it plain.
+    if (search && opts.needSrc && !wantSearch) { lastQuota = lastQuota || Object.assign(new Error('web search refused'), { quota: true, noSearch: true }); continue; }
     try { return await aiCallModel(ki, mi, prompt, wantSearch, opts); }
     catch (e) {
       if (e.transient) { lastBusy = e; continue; }
       if (e.quota) {
         if (e.wasSearch) {
           _groundOut.add(`${ki}:${mi}`);
+          // Sources required: a plain answer from memory is exactly what we
+          // must not store, so move on to the next model instead.
+          if (opts.needSrc) { lastQuota = Object.assign(e, { noSearch: true }); continue; }
           try { return await aiCallModel(ki, mi, prompt, false, opts); }
           catch (e2) {
             if (e2.transient) { lastBusy = e2; continue; }
@@ -169,6 +181,8 @@ async function aiCallKey(ki, prompt, search, opts = {}) {
       throw e;
     }
   }
+  if (opts.needSrc && search && !lastBusy)
+    throw Object.assign(lastQuota || new Error('no web search available'), { quota: true, noSearch: true });
   if (lastQuota) throw lastQuota;
   throw lastBusy || Object.assign(new Error('AI busy (every model)'), { transient: true });
 }
@@ -209,7 +223,10 @@ async function aiCallModel(ki, mi, prompt, search, opts = {}) {
     err.quota = true; err.daily = daily; err.wasSearch = search; err.retryMs = Math.min(retryMs, 6 * 3600 * 1000);
     throw err;
   }
-  if (res.status === 400 && search) return aiCallModel(ki, mi, prompt, false, opts);
+  if (res.status === 400 && search) {
+    if (opts.needSrc) { const err = new Error('model refused web search'); err.quota = true; err.wasSearch = true; throw err; }
+    return aiCallModel(ki, mi, prompt, false, opts);
+  }
   if (res.status === 403 || res.status === 401) {
     // A denied project is permanent — re-probing it daily forever just burns a
     // request and hides the fact that the key needs replacing.
@@ -256,7 +273,7 @@ async function aiGenerate(prompt, opts = {}) {
       let e = eOuter;
       // (grounded-vs-plain and per-model quota are handled inside aiCallKey now)
       if (e.quota) {
-        if (e.daily) await aiMark(st, 'keyOff' + ki); // day quota: bench until tomorrow
+        if (e.daily && !e.noSearch) await aiMark(st, 'keyOff' + ki); // day quota (search allowance is separate)
         lastQuota = e; continue;                       // minute blip: just move on, key recovers
       }
       if (e.auth) {
@@ -433,11 +450,23 @@ async function main() {
     let delivered = false;
     try {
       const res = await aiGenerate(item.prompt, {
-        search: item.search, maxTokens: item.maxTokens, state });
+        search: item.search, needSrc: item.needSrc, maxTokens: item.maxTokens, state });
+      // No sources cited: fail the attempt instead of storing a memory answer.
+      if (item.needSrc && !(res.grounded && res.src && res.src.length)) throw new Error('no sources found');
       await deliver(item, res);
       await fs_('DELETE', `ai_queue/${item.id}`);
       delivered = true;
     } catch (e) {
+      if (e.allKeys && e.noSearch) {
+        // Web search allowance is daily: stop and wait for the reset rather
+        // than burning the rest of the run on refusals.
+        await fs_('PATCH', `ai_queue/${item.id}?${mask(['claimedAt', 'claimedBy'])}&currentDocument.exists=true`,
+          { fields: { claimedAt: V.i(0), claimedBy: V.s('') } }).catch(() => {});
+        await pauseAll(msToPacificMidnight() + 30 * 60000, 'search');
+        ended = 'search-quota'; endNote = 'Web search allowance used up for today';
+        console.log(`[ai] web search allowance used up after ${done} answers — paused until tomorrow`);
+        break;
+      }
       if (e.allKeys) {
         await pauseAll(e.retryMs, e.auth ? 'key' : 'quota');
         ended = e.auth ? 'keys-rejected' : 'quota'; endNote = e.message;

@@ -370,7 +370,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.20</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.21</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -389,14 +389,9 @@ html.installed #installGate{display:none}
     <button data-sp="all">All</button><button data-sp="deer">Deer</button><button data-sp="elk">Elk</button>
   </div>
   <div class="toolrow">
-    <select id="fSort" aria-label="Sort hunts"><option value="best">Best for me</option><option value="success">Highest success</option><option value="easy">Easiest to draw</option><option value="hard">Hardest to draw</option><option value="backup">Best 2nd choice</option><option value="num">Hunt number</option></select>
+    <select id="fSort" aria-label="Sort hunts"><option value="best">Best for me</option><option value="success">Highest success</option><option value="easy">Easiest to draw</option><option value="hard">Hardest to draw</option><option value="num">Hunt number</option></select>
     <button class="pill" id="filtBtn" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>Filters<span class="badge" id="filtCount" hidden></span></button>
   </div>
-  <div class="askrow">
-    <input type="search" id="qaInput" placeholder="Ask about these hunts" aria-label="Ask a question about these hunts">
-    <button class="btn" id="qaAsk">Ask</button>
-  </div>
-  <div id="qaOut"></div>
 
   <div class="count" id="rcount"></div>
   <div id="cards"></div>
@@ -406,7 +401,7 @@ html.installed #installGate{display:none}
 <div class="page" data-page="premium">
   <div class="panel"><div class="pbody">
     <p class="ptitle">Premium hunts</p>
-    <p class="help" style="margin:0">Random draw, one tag per unit. Due May 15.</p>
+    <p class="help" style="margin:0">Random draw. Points aren't used.</p>
   </div></div>
   <div style="padding:0 2px 10px">
     <div class="hselrow" id="premSpeciesRow">
@@ -415,10 +410,9 @@ html.installed #installGate{display:none}
       <button class="hsel" data-premsp="pronghorn">Pronghorn</button>
     </div>
     <select id="premSort" style="margin-bottom:8px">
-      <option value="rec">Sort: Recommended for you</option>
-      <option value="apps">Sort: Fewest applicants</option>
-      <option value="succ">Sort: Best unit success</option>
-      <option value="size">Sort: Biggest antlers</option>
+      <option value="apps">Fewest applicants</option>
+      <option value="succ">Best unit success</option>
+      <option value="num">Unit number</option>
     </select>
     <input type="search" id="premSearch" placeholder="Search unit name or number" style="margin-bottom:4px">
   </div>
@@ -486,14 +480,13 @@ html.installed #installGate{display:none}
     <p class="ptitle">AI assistant</p>
     <div id="aiAdminCard" class="help">Checking…</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-      <button class="btn primary" id="btnAiBackfill" style="flex:1 1 100%">↻ Reload queue — re-ask every question</button>
-      <button class="btn" id="btnAiPrio" style="flex:1 1 100%;border-color:var(--gold);color:var(--gold)">Answer my saved hunts first</button>
+      <button class="btn" id="btnAiPrio" style="flex:1 1 100%">Answer my saved hunts first</button>
+      <button class="btn" id="btnAiKick" style="flex:1;min-width:140px">Process now</button>
       <button class="btn" id="btnAiPause" style="flex:1;min-width:140px">Pause queue</button>
-      <button class="btn" id="btnAiFactcheck" style="flex:1;min-width:180px">Audit card data</button>
-      <button class="btn" id="btnAiKick" style="flex:1;min-width:140px">Process queue now</button>
+      <button class="btn" id="btnAiFactcheck" style="flex:1;min-width:140px">Audit card data</button>
+      <button class="btn" id="btnAiBackfill" style="flex:1;min-width:140px">Re-ask everything</button>
     </div>
-    <p class="help" style="margin-top:10px">The free key only manages a handful of answers a day, so with a full queue the hunts you actually care about could wait months. <strong>Answer my saved hunts first</strong> moves everything starred in My List — and everything on your application slate — to the front of the line.</p>
-    <p class="help" style="margin-top:10px">Answers come from Google Gemini on a free key. <strong>Reload queue</strong> puts every hunt's unanswered questions in line — press it again any time the queue empties or a new season loads. The queue drains a bit at a time while the app is open, and automatically every night. When the day's free limit runs out it pauses and resumes tomorrow where it left off — nothing is lost.</p>
+    <p class="help" style="margin-top:10px">Every answer must cite web sources; the free key allows a limited number of web searches a day, so a full re-check takes days. <strong>Re-ask everything</strong> is for a new season.</p>
   </div></div>
 
   <div class="panel"><div class="pbody">
@@ -831,6 +824,7 @@ const P = Object.assign({ deerPts:null, elkPts:null, sp:'all', wep:'all', sort:'
   JSON.parse(localStorage.getItem(PK)||'{}'));
 P.specialShow = Object.assign({youth:P.showYouth===true, spike:true, trad:true, whitetail:true, late:true, damage:true}, P.specialShow||{});
 if(P.specialOnly===undefined) P.specialOnly=false;
+if(P.sort==='backup') P.sort='best';   // that sort was removed with the application builder
 // Preferences used to blow the ENTIRE derived cache on every tap. Only grade()
 // reads P (through ptsFor), so changing the sort order or the weapon filter was
 // paying a full rebuild of the hunt index, the harvest blends and the trend
@@ -901,9 +895,11 @@ function applyHarvest(year) {
     // Guard against a payload written before derive() existed, or a partial
     // write. Without pts100/resOdds the cards read "NaN more years" and
     // "undefined points" — better to recompute than to show that.
-    if (h.pts100 === undefined || h.minPointsToDraw === undefined) {
-      if (Array.isArray(h.pointBreakdown)) derive(h);
-      else { h.pts100 = h.pts100 ?? null; h.minPointsToDraw = h.minPointsToDraw ?? null; h.resOdds = h.resOdds ?? null; }
+    // Always recompute: stored values were computed before the random draw was
+    // accounted for, and derive() is cheap.
+    if (Array.isArray(h.pointBreakdown)) derive(h);
+    else if (h.pts100 === undefined || h.minPointsToDraw === undefined) {
+      h.pts100 = h.pts100 ?? null; h.minPointsToDraw = h.minPointsToDraw ?? null; h.resOdds = h.resOdds ?? null;
     }
   });
   HKEY_ORDER.forEach(key => {
@@ -976,43 +972,66 @@ function weapon(num, name) {
   return 'rifle';
 }
 const wLabel = w => ({rifle:'Rifle',archery:'Bow',muzz:'Muzzleloader',youth:'Youth'}[w]||w);
+// ODFW's per-point rows count only the PREFERENCE-POINT pass. The random draw
+// (about 25% of tags) is missing from them at every point level — verified
+// against the 2026 files: the point totals in the per-point rows equal the
+// "drawn by points" total exactly, never the grand total. So a per-point rate
+// is a floor, 0-point rows always read 0, and the totals tell us the rest:
+//   random tags = total drawn − drawn by points
+//   everyone drew  when total drawn = total applicants
 function derive(h) {
   h.pointBreakdown.sort((a,b) => b.points - a.points);
+  const byPts = h.pointBreakdown.reduce((s, t) => s + (t.resDrawn || 0) + (t.nrDrawn || 0), 0);
+  const known = h.totalDrawn != null && h.totalApps != null;
+  h.randomTags = known ? Math.max(0, h.totalDrawn - byPts) : 0;
+  h.randomPool = known ? Math.max(0, h.totalApps - byPts) : 0;
+  h.allDrew = known && h.totalApps > 0 && h.totalDrawn >= h.totalApps;
   let pts100 = null, minPts = null;
-  // "Points for a sure tag" only means something if EVERY tier above it also
-  // drew out. Walking the whole list and keeping the last fully-drawn tier let
-  // a fluke low tier (1 applicant, 1 drawn) undercut a higher tier where 40
-  // applied and 12 drew — and the card then promised a sure tag at that level.
-  // Stop at the first tier that had applicants and did not clear.
-  for (const p of h.pointBreakdown) {
-    if (p.resApps <= 0) continue;              // nobody at this level: no evidence either way
-    if (p.resDrawn >= p.resApps) pts100 = p.points;
-    else break;
+  if (h.allDrew) {
+    // Undersubscribed: every applicant got a tag, whatever their points.
+    const lows = h.pointBreakdown.filter(p => p.resApps > 0);
+    pts100 = lows.length ? lows[lows.length - 1].points : 0;
+  } else {
+    // A level only counts as "everyone drew" if every level above it did too;
+    // stop at the first level with applicants that didn't fully draw by points.
+    for (const p of h.pointBreakdown) {
+      if (p.resApps <= 0) continue;
+      if (p.resDrawn >= p.resApps) pts100 = p.points;
+      else break;
+    }
   }
   for (const p of h.pointBreakdown) if (p.resDrawn > 0) minPts = p.points;
   h.pts100 = pts100; h.minPointsToDraw = minPts;
   h.resOdds = h.residentApps > 0 ? (h.residentDrawn / h.residentApps) * 100 : null;
 }
+// For RANKING only (the "Best for me" sort), never displayed: the by-points
+// rate plus an even share of the random tags. Display uses oddsInfo(), which
+// only shows what the published totals pin down exactly.
 function myOdds(h, myPts) {
-  if (myPts === null || myPts === undefined) return null;
-  if (h.pts100 !== null && myPts >= h.pts100) return 100;
-  if (!h.pointBreakdown?.length) return h.resOdds;
-  const exact = h.pointBreakdown.find(p => p.points === myPts);
-  if (exact && exact.resApps > 0) return (exact.resDrawn / exact.resApps) * 100;
-  const below = h.pointBreakdown.filter(p => p.points <= myPts).sort((a,b) => b.points - a.points);
-  if (below.length && below[0].resApps > 0) return (below[0].resDrawn / below[0].resApps) * 100;
-  return null;
+  const o = oddsInfo(h, myPts);
+  if (!o) return null;
+  if (!o.floor) return o.pct;
+  const rnd = h.randomPool > 0 ? Math.min(1, h.randomTags / h.randomPool) : 0;
+  return o.pct + (100 - o.pct) * rnd;
 }
-// Rough stand-in when NO point tier at or below your level has any applicants
-// on record — it just assumes a quarter of tags reach the random pool. Kept
-// separate from myOdds() so the UI can mark it as a guess instead of printing
-// it in the same type as a real drawn/applied ratio.
-function estOdds(h, myPts) {
+// What the last draw says about YOUR points, for display. Draws go by points,
+// so more points never does worse: when your exact level had no applicants,
+// the nearest lower level's rate is a floor, shown as "≥". Never a guess.
+function oddsInfo(h, myPts) {
   if (myPts === null || myPts === undefined) return null;
-  if (myOdds(h, myPts) !== null) return null;
-  if (!(h.residentApps > 0 && h.tags > 0)) return null;
-  return Math.min(100, (h.tags * 0.25 / h.residentApps) * 100);
+  if (h.allDrew) return { pct: 100, floor: false };
+  if (h.pts100 !== null && myPts >= h.pts100) return { pct: 100, floor: false };
+  const bd = h.pointBreakdown || [];
+  let t = bd.find(p => p.points === myPts && p.resApps > 0), below = false;
+  if (!t) { t = bd.filter(p => p.points < myPts && p.resApps > 0).sort((a, b) => b.points - a.points)[0]; below = !!t; }
+  if (!t) return null;
+  const pct = t.resDrawn / t.resApps * 100, rnd = h.randomTags > 0;
+  // Random-draw winners at this level aren't in the row, so with random tags
+  // the by-points rate is a floor. At 0% by points, the random draw is the only way in.
+  return { pct, floor: rnd || below, randomOnly: pct === 0 && rnd };
 }
+const oddsTxt = o => o === null ? '—' : o.randomOnly ? 'Random only'
+  : (o.floor ? '≥' : '') + (o.pct > 0 && o.pct < 1 ? '<1%' : fmtP(o.pct));
 const ptsFor = h => h.species==='elk' ? P.elkPts : P.deerPts;
 // Season dates + bag limit for a hunt in the selected year (from the regs tables)
 const seasonOf = h => (curYD()?.seasons||{})[h.huntNum] || null;
@@ -1037,34 +1056,15 @@ function choiceOddsRaw(h){
   const o3=left2<=0?0:(ch.c3<=0?100:Math.min(100,left2/ch.c3*100));
   return {ch,tags,left1,o2,left2,o3,year,current:year===S.selectedYear};
 }
-// THE trade-off of the Oregon draw: drawing a hunt as your FIRST choice spends
-// every preference point you hold, while 2nd/3rd-choice draws come out of the
-// leftovers and cost nothing. The app computed both sides of that for years and
-// never said the expensive half out loud.
-function pointCost(h) {
-  const my = ptsFor(h);
-  if (my === null || my <= 0) return null;
-  const sure = h.pts100 !== null && my >= h.pts100;
-  const mo = myOdds(h, my);
-  // only worth flagging where a 1st-choice draw is actually plausible
-  if (!sure && (mo === null || mo < 25)) return null;
-  return { pts: my, sure, odds: mo, species: h.species };
-}
-// Next year's projected sure-tag cost, when the trend disagrees with the last
-// published draw. The card headline speaks about an application that is at
-// least one cycle newer than the data behind it.
-function trendCaution(h) {
-  const my = ptsFor(h);
-  if (my === null || h.pts100 === null || my < h.pts100) return null;
-  const pred = predictPts(h);
-  if (!pred || pred.pts <= my) return null;
-  return pred; // was a sure tag; trending past what they hold
-}
 // Empirical odds for a 0-point 1st-choice applicant: the points=0 tier of the draw
-function zeroPointOdds(h){
+// What the draw says about 0-point applicants. They can only win in the random
+// draw, so the 0-point row always reads 0 — the app used to print that 0% even
+// for hunts where every applicant drew.
+function zeroPointTxt(h){
+  if (h.allDrew) return '100%';
   const t=(h.pointBreakdown||[]).find(p=>p.points===0);
-  if(t&&t.resApps>0) return (t.resDrawn/t.resApps)*100;
-  return null;
+  if (!t || t.resApps<=0) return '—';
+  return h.randomTags>0 ? 'Random only' : '0%';
 }
 function publicLandOf(h){
   if(!PL) return null;
@@ -1072,9 +1072,9 @@ function publicLandOf(h){
   if(m&&PL.byArea&&PL.byArea[m[1]+m[2]]!=null) return PL.byArea[m[1]+m[2]];
   const n=unitNameFor(h).toUpperCase();
   if(n&&PL.byName){
+    // Exact names only. A substring match ("HOOD" in "HOOD RIVER") could put
+    // another unit's number on this card; no number is better than a wrong one.
     if(PL.byName[n]!=null) return PL.byName[n];
-    const hit=Object.keys(PL.byName).find(k=>k.includes(n)||n.includes(k));
-    if(hit) return PL.byName[hit];
   }
   return null;
 }
@@ -1228,7 +1228,7 @@ function blendHarvestRaw(h, maxN){
   // season at 100% used to drag a real 12% hunt up to a headline 41%, sitting
   // right next to hunter/harvest counts that said 12%.
   const totH=sum(hv=>hv.hunters), totT=sum(hv=>hv.totalHarvest);
-  const succ=totH>0?Math.round(totT/totH*100):0;
+  const succ=totH>0?Math.round(totT/totH*100):null;   // no hunters reported is no data, not 0%
   const totD=sum(hv=>hv.days);
   const days=totH>0?Math.round(totD/totH):0;
   let repN=0, tagN=0;
@@ -1240,13 +1240,13 @@ function blendHarvestRaw(h, maxN){
     shares={};
     CLASS_KEYS.forEach(k=>{ shares[k]=avg(antlerYrs.map(r=>r.hv[k]/r.hv.totalBull)); });
     const keys=h.species==='elk'?CLASS_KEYS:CLASS_KEYS.slice(0,4);
-    const pcts=Object.fromEntries(keys.map(k=>[k,Math.round(shares[k]*100)]));
-    const tk=keys.reduce((b,k)=>pcts[k]>=pcts[b]?k:b,keys[0]); // ties go to the larger class
-    if(pcts[tk]>0){
-      const cnt=antlerYrs.reduce((s,r)=>s+(r.hv[tk]||0),0);
-      const den=antlerYrs.reduce((s,r)=>s+r.hv.totalBull,0);
-      top={key:tk,label:classLabel(tk,h.species),pct:pcts[tk],cnt,den};
-    }
+    // Pick the most common class from the SAME pooled counts that are printed
+    // beside it ("47 of 66"). Averaging per-season percentages could crown a
+    // class that the printed counts show isn't the most common.
+    const cnts=Object.fromEntries(keys.map(k=>[k,antlerYrs.reduce((s,r)=>s+(r.hv[k]||0),0)]));
+    const den=antlerYrs.reduce((s,r)=>s+r.hv.totalBull,0);
+    const tk=keys.reduce((b,k)=>cnts[k]>=cnts[b]?k:b,keys[0]); // ties go to the larger class
+    if(cnts[tk]>0) top={key:tk,label:classLabel(tk,h.species),pct:Math.round(cnts[tk]/den*100),cnt:cnts[tk],den};
   }
   return {years:yrs.map(r=>r.year), n:yrs.length, succ, hunters, taken, days, shares, top, repN, tagN, repRate};
 }
@@ -1266,29 +1266,21 @@ function gradeReason(h) {
 }
 
 // The verdict: one plain-English answer per hunt
+// One line per hunt, stating what the last draw showed. Facts only: it used to
+// say "Sure tag. You have the points" and "2 more years to a sure tag", which
+// are promises about a future draw made from the last one.
 function verdict(h) {
-  const my = ptsFor(h), p = h.pts100, mo = myOdds(h, my);
-  // No point tier at or below yours has any applicants on record. "Under 1%" was
-  // a guess dressed up as a fact; label the estimate as one instead.
-  const est = mo === null ? estOdds(h, my) : null;
-  const odds = mo !== null ? fmtP(mo) : est !== null ? '~' + fmtP(est) + ', est.' : 'no data at your points';
-  const s = n => n === 1 ? '' : 's';
-  // A quota cut to zero still appears in the draw report. Without this it read
-  // as a luck hunt anyone could win — and could waste one of three choices.
-  if (h.tags === 0) return {cls:'v-no', text:`No tags issued in ${S.selectedYear}. Skip it unless ODFW brings it back.`};
-  if (my === null) {
-    if (p === null) return {cls:'v-luck', text:'Random draw. No points needed.'};
-    return {cls:'v-luck', text:`Sure tag at ${p} point${s(p)}. Add your points to compare.`};
-  }
-  if (p !== null && my >= p) return {cls:'v-yes', text:'Sure tag. You have the points.'};
-  if (p === null) {
-    if (mo !== null && mo >= 20) return {cls:'v-luck', text:`Random draw. About ${fmtP(mo)} for you.`};
-    return {cls:'v-luck', text:`Random draw. Long shot (${odds}).`};
-  }
-  const gap = p - my;
-  if (mo !== null && mo >= 50) return {cls:'v-soon', text:`Good odds this year (${fmtP(mo)}). Sure tag in ${gap} more point${s(gap)}.`};
-  if (gap <= 2) return {cls:'v-soon', text:`Close. ${gap} more year${s(gap)} to a sure tag.`};
-  return {cls:'v-no', text:`Long wait. ${gap} more years to a sure tag.`};
+  const my = ptsFor(h), p = h.pts100, y = S.selectedYear;
+  if (h.tags === 0) return { cls: 'v-no', text: `No tags in ${y}.` };
+  if (h.allDrew) return { cls: 'v-yes', text: `Everyone who applied drew in ${y}.` };
+  if (my === null) return { cls: 'v-luck', text: p === null ? `No point level fully drew in ${y}.` : `Everyone with ${p}+ points drew in ${y}.` };
+  if (p !== null && my >= p) return { cls: 'v-yes', text: `Everyone with your points drew in ${y}.` };
+  const o = oddsInfo(h, my);
+  const cls = o && o.pct >= 50 ? 'v-soon' : p === null ? 'v-luck' : 'v-no';
+  const tail = p !== null ? ` Everyone with ${p}+ drew.` : '';
+  if (!o) return { cls, text: `No ${y} applicants at or below your points.` + tail };
+  if (o.randomOnly) return { cls, text: `In ${y} your points only had the random draw (${fmt(h.randomTags)} tags).` + tail };
+  return { cls, text: `${o.floor ? 'At least ' : ''}${oddsTxt(o).replace('≥', '')} at your points drew in ${y}.` + tail };
 }
 
 // Multi-year trend for a hunt
@@ -1305,27 +1297,17 @@ function trendDataRaw(h) {
   const withPts = rows.filter(r => r.pts100 !== null);
   if (withPts.length >= 2) {
     const d = withPts[withPts.length-1].pts100 - withPts[0].pts100;
-    if (d >= 2)      { sentence = `Getting harder. Took ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='harder'; }
-    else if (d === 1){ sentence = `Slowly getting harder, up 1 point since ${withPts[0].year}.`; dir='harder'; }
-    else if (d <= -1){ sentence = `Getting easier. Took ${withPts[0].pts100} points in ${withPts[0].year}, now ${withPts[withPts.length-1].pts100}.`; dir='easier'; }
-    else             { sentence = `Steady at about ${withPts[0].pts100} points since ${withPts[0].year}.`; }
+    // The two endpoints, stated exactly. "Getting harder/easier" read as a
+    // claim about the years in between and about next year; the colour alone
+    // carries the direction.
+    const f = withPts[0], l = withPts[withPts.length-1];
+    sentence = d === 0 ? `Sure tag: ${f.pts100} pts in ${f.year} and ${l.year}`
+      : `Sure tag: ${f.pts100} pts in ${f.year}, ${l.pts100} in ${l.year}`;
+    dir = d > 0 ? 'harder' : d < 0 ? 'easier' : '';
   }
   return { rows, sentence, dir };
 }
 
-// Project next year's sure-tag points from the trend (needs 3+ years of data)
-function predictPts(h){
-  const pr=trendData(h).rows.filter(r=>r.pts100!==null);
-  if(pr.length<3) return null;
-  const pts=pr.slice(-4);
-  const xs=pts.map((_,i)=>i), ys=pts.map(r=>r.pts100);
-  const n=xs.length, sx=xs.reduce((a,b)=>a+b,0), sy=ys.reduce((a,b)=>a+b,0);
-  const sxy=xs.reduce((a,x,i)=>a+x*ys[i],0), sxx=xs.reduce((a,x)=>a+x*x,0);
-  const denom=n*sxx-sx*sx;
-  const slope=denom?(n*sxy-sx*sy)/denom:0;
-  const next=Math.max(0,Math.round(ys[ys.length-1]+slope));
-  return {year:String(Number(pr[pr.length-1].year)+1), pts:next};
-}
 
 // ─── PARSERS ──────────────────────────────────────────────────────────────────
 // Draw report XLSX: handles pre-2026 grouped layout AND 2026+ denormalized layout
@@ -1732,6 +1714,13 @@ const AI_CLIENT   = Math.random().toString(36).slice(2, 10);
 // tomorrow's date and benches a fully-reset key ~17 more hours, which is
 // exactly when the 5:30am nightly drain would run.
 const aiToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+// Milliseconds until the next midnight Pacific, when Gemini's daily quotas reset.
+function aiMsToPacificMidnight() {
+  const now = new Date();
+  const p = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+  const next = new Date(p); next.setHours(24, 0, 0, 0);
+  return Math.max(60000, next - p);
+}
 
 // One HTTP round-trip on one specific key. Throws typed errors; never rotates.
 // Which (key, model) pairs have refused grounding in THIS process. Grounding
@@ -1750,6 +1739,9 @@ async function aiCallKey(ki, prompt, search, opts) {
   let lastBusy = null, lastQuota = null;
   for (let mi = opts._model || 0; mi < AI_MODELS.length; mi++) {
     const wantSearch = search && !_aiGroundOut.has(ki + ':' + mi);
+    // Sources required and this model has already refused to search: skip it.
+    // Sending it plain would produce exactly the unsourced answer we must not store.
+    if (search && opts.needSrc && !wantSearch) { lastQuota = lastQuota || Object.assign(new Error('web search refused'), { quota: true, noSearch: true }); continue; }
     try {
       return await aiCallModel(ki, mi, prompt, wantSearch, opts);
     } catch (e) {
@@ -1757,8 +1749,10 @@ async function aiCallKey(ki, prompt, search, opts) {
       if (e.quota) {
         if (e.wasSearch) {
           // Grounding refused on THIS model. Remember it, then ask the same
-          // model without the web before writing the model off.
+          // model without the web before writing the model off — unless the
+          // question needs sources, in which case a plain answer is worthless.
           _aiGroundOut.add(ki + ':' + mi);
+          if (opts.needSrc) { lastQuota = Object.assign(e, { noSearch: true }); continue; }
           try { return await aiCallModel(ki, mi, prompt, false, opts); }
           catch (e2) {
             if (e2.transient) { lastBusy = e2; continue; }
@@ -1771,6 +1765,9 @@ async function aiCallKey(ki, prompt, search, opts) {
       throw e;
     }
   }
+  // Search required, and no model on this key would search: say so plainly.
+  if (opts.needSrc && search && !lastBusy)
+    throw Object.assign(lastQuota || new Error('no web search available'), { quota: true, noSearch: true });
   if (lastQuota) throw lastQuota;
   throw lastBusy || Object.assign(new Error('AI busy (every model)'), { transient: true });
 }
@@ -1816,7 +1813,10 @@ async function aiCallModel(ki, mi, prompt, search, opts) {
     throw err;
   }
   // Some keys reject the search-grounding tool outright — plain ask instead.
-  if (res.status === 400 && search) return aiCallModel(ki, mi, prompt, false, opts);
+  if (res.status === 400 && search) {
+    if (opts.needSrc) { const err = new Error('model refused web search'); err.quota = true; err.wasSearch = true; throw err; }
+    return aiCallModel(ki, mi, prompt, false, opts);
+  }
   // This key is dead (revoked / project denied): let the rotation skip it.
   if (res.status === 403 || res.status === 401) {
     // "Your project has been denied access" is permanent — no amount of waiting
@@ -1888,7 +1888,8 @@ async function aiGenerate(prompt, opts) {
       let e = eOuter;
       // (grounded-vs-plain and per-model quota are handled inside aiCallKey now)
       if (e.quota) {
-        if (e.daily) await aiMark('keyOff' + ki); // day quota: bench until tomorrow
+        // A refused web search is the search allowance, not the key: never bench it.
+        if (e.daily && !e.noSearch) await aiMark('keyOff' + ki); // day quota: bench until tomorrow
         lastQuota = e; continue;                   // minute blip: just move on, key recovers
       }
       if (e.auth) {
@@ -2140,12 +2141,21 @@ async function aiProcessLoop() {
       if (!item) break;
       try {
         const res = await aiGenerate(item.prompt, {
-          search: !!item.search, maxTokens: item.maxTokens || AI_MAX_TOKENS, state: st });
+          search: !!item.search, needSrc: !!item.needSrc, maxTokens: item.maxTokens || AI_MAX_TOKENS, state: st });
+        // A reply that cites nothing is not stored as an answer: it fails the
+        // attempt, and after three the owner sees it under "no sources found".
+        if (item.needSrc && !(res.grounded && res.src && res.src.length)) throw new Error('no sources found');
         await aiDeliver(item, res);
         await item.ref.delete();
         aiBumpUsed();
         done++;
       } catch (e) {
+        if (e.allKeys && e.noSearch) {
+          // The free web-search allowance is daily; wait for the reset rather
+          // than writing unsourced answers.
+          try { await item.ref.update({ claimedAt: 0, claimedBy: '' }); } catch (e2) {}
+          ended = 'search-quota'; endNote = 'Web search allowance used up for today';
+          await aiPause(aiMsToPacificMidnight() + 30 * 60000, 'search'); break; }
         if (e.allKeys) { ended = e.auth ? 'keys-rejected' : 'quota'; endNote = String(e.message || e);
           await aiPause(e.retryMs, e.auth ? 'key' : 'quota'); break; }
         if (e.transient) {
@@ -2183,6 +2193,12 @@ async function aiProcessLoop() {
 }
 
 // ── per-hunt answers: cache, enqueue-on-view, render ─────────────────────────
+// Only answers backed by web sources are shown. 1,695 of the first 1,895
+// answers were written from the model's memory after the free search quota ran
+// out — that's where invented permits and closures come from — so an answer
+// without sources is hidden and re-asked with search required.
+const aiSourced = a => { if (!a || a.grounded !== true) return false;
+  try { return JSON.parse(a.src || '[]').length > 0; } catch (e) { return false; } };
 const _aiAnsCache = new Map(); // huntKey -> {at, items:[{qk,label,q,a,src,at}]}
 async function aiAnswersFor(hk) {
   const hit = _aiAnsCache.get(hk);
@@ -2268,7 +2284,7 @@ async function loadAiInto(h) {
     html += '<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem">' + ic('alert') + ' The AI audit found different official values for: ' +
       diffs.map(d => esc(AI_AUDIT_FIELDS[d.f] || d.f)).join(', ') + '. Resolve it under Settings → AI assistant.</p>';
 
-  const missing = [];
+  const missing = [], unsourced = [];
   for (const qdef of aiQuestionDefs()) {
     if (qdef.off) continue;               // owner turned this question off
     const seeded = seed[qdef.k], ans = byQk[qdef.k];
@@ -2276,18 +2292,18 @@ async function loadAiInto(h) {
       html += '<div style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:4px">' + esc(seeded.label) +
         ' <span class="chip" style="vertical-align:middle">From the ODFW hunt regulations</span></div>' +
         '<div style="font-size:.9rem;line-height:1.55">' + aiHtml(seeded.a) + '</div></div>';
-    } else if (ans) {
+    } else if (ans && aiSourced(ans)) {
       html += '<div style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:4px">' + esc(ans.label || qdef.label) + '</div>' +
         '<div style="font-size:.9rem;line-height:1.55;color:var(--dim)">' + aiHtml(ans.a) + '</div>' +
         aiSrcHtml(ans.src) + aiGroundNote(ans) +
-        '<div class="help" style="margin-top:2px;font-size:.72rem">AI-generated ' + new Date(ans.at).toLocaleDateString() + (window.pinOk ? ' · <button class="linkbtn" data-airedo="' + esc(qdef.k) + '" style="font-size:.72rem;padding:0">↻ update</button>' : '') + '</div></div>';
-    } else missing.push(qdef);
+        '<div class="help" style="margin-top:2px;font-size:.72rem">Researched ' + new Date(ans.at).toLocaleDateString() + (window.pinOk ? ' · <button class="linkbtn" data-airedo="' + esc(qdef.k) + '" style="font-size:.72rem;padding:0">↻ update</button>' : '') + '</div></div>';
+    } else (ans ? unsourced : missing).push(qdef);
   }
   // custom questions the family has asked about this hunt
-  (answers || []).filter(a => a.qk && a.qk.startsWith('c_')).forEach(a => {
+  (answers || []).filter(a => a.qk && a.qk.startsWith('c_') && aiSourced(a)).forEach(a => {
     html += '<div style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:4px">' + esc(a.q || a.label) + '</div>' +
       '<div style="font-size:.9rem;line-height:1.55;color:var(--dim)">' + aiHtml(a.a) + '</div>' + aiSrcHtml(a.src) + aiGroundNote(a) +
-      '<div class="help" style="margin-top:2px;font-size:.72rem">AI-generated ' + new Date(a.at).toLocaleDateString() + '</div></div>';
+      '<div class="help" style="margin-top:2px;font-size:.72rem">Researched ' + new Date(a.at).toLocaleDateString() + '</div></div>';
   });
   // questions asked this session that haven't come back yet
   for (const [, q] of pend)
@@ -2297,14 +2313,20 @@ async function loadAiInto(h) {
   let queueNote = '';
   if (answers === null) {
     queueNote = '<p class="help">Couldn\'t reach the cloud — AI answers will show when you\'re back online.</p>';
-  } else if (missing.length) {
-    // Enqueue FIRST, then tell the truth about what happened — including the
-    // shared free-quota pause, which delays answers until it lifts.
-    const results = await Promise.all(missing.map(qdef =>
-      aiEnqueue(aiQid(hk + '__' + qdef.k), {
-        kind: 'hunt', search: !!qdef.search, prompt: qdef.prompt(h),
+  } else if (missing.length || unsourced.length) {
+    // Enqueue FIRST, then tell the truth about what happened. Unsourced answers
+    // get their own queue id (the plain one is skipped once any answer exists)
+    // and overwrite the old answer when a sourced one arrives.
+    const results = await Promise.all([
+      ...missing.map(qdef => aiEnqueue(aiQid(hk + '__' + qdef.k), {
+        kind: 'hunt', search: true, needSrc: true, prompt: qdef.prompt(h),
         dest: JSON.stringify({ t: 'ans', hk, qk: qdef.k, label: qdef.label })
-      }, { coll: 'ai_answers', id: aiQid(hk + '__' + qdef.k) })));
+      }, { coll: 'ai_answers', id: aiQid(hk + '__' + qdef.k) })),
+      ...unsourced.map(qdef => aiEnqueue(aiQid(hk + '__' + qdef.k + '__src'), {
+        kind: 'hunt', search: true, needSrc: true, prompt: qdef.prompt(h),
+        dest: JSON.stringify({ t: 'ans', hk, qk: qdef.k, label: qdef.label })
+      }))]);
+    missing.push(...unsourced);
     if (!sec.isConnected) return;
     const okAll = results.every(Boolean);
     const labels = missing.map(q => esc(q.label)).join(', ');
@@ -2312,9 +2334,7 @@ async function loadAiInto(h) {
     else {
       const st = await aiState();
       if (!sec.isConnected) return;
-      queueNote = (st.pausedUntil || 0) > Date.now()
-        ? '<p class="help">' + 'Researching ' + labels.toLowerCase() + '. Answers usually arrive overnight.</p>'
-        : '<p class="help">' + 'Researching ' + labels.toLowerCase() + '…</p>';
+      queueNote = '<p class="help">Checking ' + labels.toLowerCase() + ' against web sources. Only answers with sources are shown.</p>';
       aiKick();
     }
   }
@@ -2342,7 +2362,7 @@ async function loadAiInto(h) {
     send.textContent = 'Queuing…'; send.disabled = true;
     const qk = 'c_' + aiHash(q.toLowerCase());
     const ok = await aiEnqueue(aiQid(hk + '__' + qk), {
-      kind: 'custom', search: true,
+      kind: 'custom', search: true, needSrc: true,
       prompt: 'You are answering a question from a family of Oregon hunters about controlled ' + h.species + ' hunt ' +
         h.huntNum + ' ("' + h.huntName + '"). Question: ' + q + '\n' + AI_RESEARCH +
         'Answer concisely in plain language; use hyphen bullets for lists; if you are not sure, say so rather than guessing.',
@@ -2362,7 +2382,7 @@ async function loadAiInto(h) {
     // one overwrites it — deleting up front could lose the answer for everyone
     // if the queue write then failed.
     const ok = await aiEnqueue(aiQid(hk + '__redo_' + qdef.k + '_' + aiHash(String(Date.now()))), {
-      kind: 'hunt', search: !!qdef.search, prompt: qdef.prompt(h),
+      kind: 'hunt', search: true, needSrc: true, prompt: qdef.prompt(h),
       dest: JSON.stringify({ t: 'ans', hk, qk: qdef.k, label: qdef.label })
     });
     toast(ok ? 'Re-asked — the answer refreshes when ready' : 'Couldn\'t queue the update — check your connection', !ok);
@@ -2416,20 +2436,22 @@ async function aiMissingQuestions(redoAll) {
   const queued = new Set();
   try { (await db.collection('ai_queue').get()).docs.forEach(d => queued.add(d.id)); }
   catch (e) { return null; }
-  let have = new Set();
+  // An answer without sources doesn't count as answered: it's re-asked under
+  // its own queue id (…__src) and replaces the old one when a sourced reply lands.
+  const have = new Set(), sourced = new Set();
   if (!redoAll) {
     const answers = await aiAllAnswers(true);
     if (answers === null) return null;
-    have = new Set(answers.map(a => a.id));
+    answers.forEach(a => { have.add(a.id); if (aiSourced(a)) sourced.add(a.id); });
   }
   const out = [];
   for (const [hk, h] of aiAllHunts()) {
     if (AI_SEED[hk]) continue;             // shipped answers need no API call
     for (const qdef of aiQuestionDefs()) {
       if (qdef.off) continue;             // disabled questions are not work
-      const id = aiQid(hk + '__' + qdef.k);
-      if (have.has(id) || queued.has(id)) continue;
-      out.push({ id, hunt: h, qdef });
+      const id = aiQid(hk + '__' + qdef.k), srcId = aiQid(hk + '__' + qdef.k + '__src');
+      if (sourced.has(id) || queued.has(id) || queued.has(srcId)) continue;
+      out.push({ id: have.has(id) ? srcId : id, hunt: h, qdef });
     }
   }
   return out;
@@ -2444,7 +2466,7 @@ async function aiBackfill(onProgress, redoAll) {
     for (const m of slice) {
       batch.set(db.collection('ai_queue').doc(m.id), {
         status: 'pending', attempts: 0, createdAt: Date.now() + i, claimedAt: 0, claimedBy: '',
-        kind: 'hunt', search: !!m.qdef.search, prompt: m.qdef.prompt(m.hunt),
+        kind: 'hunt', search: true, needSrc: true, prompt: m.qdef.prompt(m.hunt),
         dest: JSON.stringify({ t: 'ans', hk: hkey(m.hunt), qk: m.qdef.k, label: m.qdef.label })
       });
     }
@@ -2767,7 +2789,7 @@ function aiAnsweredHtml(answers) {
       html += '<div class="statusline">' +
         '<div style="display:flex;gap:8px;align-items:baseline">' +
         '<span style="flex:1;min-width:0;font-size:.86rem">' + esc(a.q || a.label || a.qk) +
-        (a.grounded === false ? ' <span class="chip" style="font-size:.6rem">no web search</span>' : '') + '</span>' +
+        (aiSourced(a) ? ' <span class="chip" style="color:var(--good)">sourced · shown</span>' : ' <span class="chip" style="color:var(--warn)">no sources · hidden</span>') + '</span>' +
         '<button class="bmini" data-aiansshow="' + esc(a.id) + '" style="min-height:30px;padding:2px 8px;flex-shrink:0">' + (open ? 'Hide' : 'Answer') + '</button>' +
         '<button class="bmini dan" data-aiansdel="' + esc(a.id) + '" aria-label="Delete this answer" style="min-height:44px;padding:2px 10px;flex-shrink:0">✕</button></div>' +
         (open ? '<div style="font-size:.84rem;line-height:1.5;margin-top:6px;padding:9px 10px;background:var(--card2);border:1px solid var(--line);border-radius:8px">' +
@@ -3051,26 +3073,36 @@ async function aiCounts() {
 // counts is the exact queue tally from aiCounts(). Only "done" can be attributed
 // to a specific question, so that is the only per-question figure shown; the
 // rest are collection-wide and reported as such rather than guessed per row.
+// What the family can actually see, per (hunt × enabled question):
+//   shown    sourced answer (or one shipped from the regs) — visible
+//   hidden   an answer exists but cites no sources — not shown, needs re-asking
+//   none     never answered
+// plus the queue overlay (in line / gave up). Also a per-hunt list of what's
+// missing, so the owner can see exactly which hunts still need work.
 function aiCoverage(answers, counts) {
   const hunts = aiAllHunts();
   const qs = aiQuestionDefs().filter(q => !q.off);
-  const ansSet = new Set((answers || []).map(a => a.huntKey + '__' + a.qk));
-  const per = qs.map(q => ({ k: q.k, label: q.label, done: 0, todo: 0 }));
-  let done = 0;
+  const byKey = new Map((answers || []).map(a => [a.huntKey + '__' + a.qk, a]));
+  const per = qs.map(q => ({ k: q.k, label: q.label, shown: 0, hidden: 0, none: 0 }));
+  let shown = 0, hidden = 0, none = 0;
+  const needs = [];
   hunts.forEach((h, hk) => {
+    const miss = [];
     qs.forEach((q, qi) => {
-      if (ansSet.has(hk + '__' + q.k) || (AI_SEED[hk] || {})[q.k]) { done++; per[qi].done++; }
-      else per[qi].todo++;
+      const a = byKey.get(hk + '__' + q.k);
+      if ((AI_SEED[hk] || {})[q.k] || aiSourced(a)) { shown++; per[qi].shown++; }
+      else if (a) { hidden++; per[qi].hidden++; miss.push(q.label); }
+      else { none++; per[qi].none++; miss.push(q.label); }
     });
+    if (miss.length) needs.push({ hk, num: h.huntNum, name: h.huntName, species: h.species, miss });
   });
   const total = hunts.size * qs.length;
   const failed = counts ? counts.failed : 0;
-  // Queue items can outnumber the remaining pairs (stale entries for hunts or
-  // questions that no longer exist), so clamp rather than print a negative.
-  const queued = counts ? Math.min(counts.pending, Math.max(0, total - done)) : 0;
-  const todo = Math.max(0, total - done - queued - failed);
-  return { hunts: hunts.size, questions: qs.length, total, done, queued, failed, todo, per,
-           exact: !!counts, queueTotal: counts ? counts.total : null };
+  const queued = counts ? Math.min(counts.pending, hidden + none) : 0;
+  const waiting = Math.max(0, hidden + none - queued - failed);   // needs work, not in line yet
+  needs.sort((a, b) => a.num.localeCompare(b.num, undefined, { numeric: true }));
+  return { hunts: hunts.size, questions: qs.length, total, shown, hidden, none, queued, failed, waiting, per, needs,
+           exact: !!counts, done: shown, todo: waiting, queueTotal: counts ? counts.total : null };
 }
 
 // ── owner-editable question set ───────────────────────────────────────────────
@@ -3182,31 +3214,49 @@ function aiKeysHtml(st) {
   return out;
 }
 
+let _aiNeedsOpen = false, _aiNeedsQ = '';
 function aiCoverageHtml(cov) {
   if (!cov.total) return '<p class="help" style="margin:6px 0 0">No hunts loaded yet.</p>';
   const pct = n => (n / cov.total * 100).toFixed(1) + '%';
   const seg = (n, c) => n ? '<div style="width:' + pct(n) + ';background:' + c + '"></div>' : '';
-  let out = '<div class="aibar">' + seg(cov.done, 'var(--good)') + seg(cov.queued, 'var(--gold)') +
-    seg(cov.failed, 'var(--bad)') + seg(cov.todo, 'var(--line)') + '</div>' +
-    '<div class="aikey">' +
-    '<span><i style="background:var(--good)"></i>' + fmt(cov.done) + ' answered</span>' +
-    '<span><i style="background:var(--gold)"></i>' + fmt(cov.queued) + ' in line</span>' +
-    (cov.failed ? '<span><i style="background:var(--bad)"></i>' + fmt(cov.failed) + ' failed</span>' : '') +
-    (cov.todo ? '<span><i style="background:var(--line)"></i>' + fmt(cov.todo) + ' not asked</span>' : '') +
+  const box = (n, label, color) => '<div class="kv"><div class="k">' + label + '</div><div class="v"' + (color ? ' style="color:' + color + '"' : '') + '>' + fmt(n) + '</div></div>';
+  let out = '<div class="kvg" style="margin:4px 0 10px">' +
+    box(cov.shown, 'Answered, with sources', 'var(--good)') +
+    box(cov.hidden + cov.none, 'Still needed', (cov.hidden + cov.none) ? 'var(--warn)' : '') +
+    box(cov.queued, 'In line now') +
+    box(cov.failed, 'No sources found', cov.failed ? 'var(--bad)' : '') +
     '</div>' +
-    '<div class="help" style="margin:6px 0 0">' + fmt(cov.done) + ' of ' + fmt(cov.total) + ' — ' +
-    fmt(cov.hunts) + ' hunts × ' + cov.questions + ' question' + (cov.questions === 1 ? '' : 's') +
-    ' (' + Math.round(cov.done / cov.total * 100) + '% done)</div>';
+    '<div class="aibar">' + seg(cov.shown, 'var(--good)') + seg(cov.queued, 'var(--gold)') +
+    seg(cov.failed, 'var(--bad)') + seg(cov.waiting, 'var(--line)') + '</div>' +
+    '<div class="help" style="margin:6px 0 0">' + Math.round(cov.shown / cov.total * 100) + '% of ' + fmt(cov.total) +
+    ' questions (' + fmt(cov.hunts) + ' hunts × ' + cov.questions + ') have sourced answers. Only those are shown in the app.' +
+    (cov.hidden ? ' ' + fmt(cov.hidden) + ' older answers without sources are hidden until re-checked.' : '') + '</div>';
   out += '<div style="margin-top:8px">' + cov.per.map(p =>
-    '<div class="statusline" style="font-size:.8rem">' + esc(p.label) + ': <strong>' + fmt(p.done) + '</strong> answered · ' +
-    fmt(p.todo) + ' to go</div>').join('') + '</div>';
-  if (!cov.exact) out += '<p class="help" style="margin:6px 0 0;color:var(--warn)">Couldn\'t reach the counter — the split above is approximate.</p>';
+    '<div class="statusline" style="font-size:.82rem;display:flex;gap:8px"><span style="flex:1">' + esc(p.label) + '</span>' +
+    '<span style="color:var(--good)">' + fmt(p.shown) + ' done</span>' +
+    ((p.hidden + p.none) ? '<span style="color:var(--warn)">' + fmt(p.hidden + p.none) + ' needed</span>' : '') + '</div>').join('') + '</div>';
+  if (cov.waiting > 0)
+    out += '<button class="btn primary" id="aiFillGaps" style="width:100%;margin-top:10px">Ask the ' + fmt(cov.waiting) + ' still needed</button>';
+  if (cov.needs.length) {
+    out += '<button class="linkbtn" id="aiNeedsToggle" style="padding-left:0;font-size:.85rem;display:block;margin-top:6px">' +
+      (_aiNeedsOpen ? 'Hide hunts that need answers ▴' : 'Show the ' + fmt(cov.needs.length) + ' hunts that need answers ▾') + '</button>';
+    if (_aiNeedsOpen) {
+      const q = _aiNeedsQ.trim().toLowerCase();
+      const list = cov.needs.filter(n => !q || (n.num + ' ' + n.name).toLowerCase().includes(q));
+      out += '<input type="search" id="aiNeedsSearch" placeholder="Find a hunt" value="' + esc(_aiNeedsQ) + '" style="margin:4px 0 6px">' +
+        list.slice(0, 60).map(n => '<div class="statusline" style="font-size:.82rem"><span class="cid" style="font-size:.85rem">' + esc(n.num) + '</span> ' +
+          esc(n.name) + ' <span class="help" style="display:inline;margin:0">· ' + (n.species === 'elk' ? 'elk' : 'deer') + '</span>' +
+          '<div class="help" style="margin:2px 0 0;font-size:.74rem">Needs: ' + esc(n.miss.join(', ')) + '</div></div>').join('') +
+        (list.length > 60 ? '<p class="help">Showing 60 of ' + fmt(list.length) + '. Search to narrow it down.</p>' : '');
+    }
+  } else out += '<p class="help" style="margin-top:8px;color:var(--good)">Every hunt has a sourced answer to every question.</p>';
+  if (!cov.exact) out += '<p class="help" style="margin:6px 0 0;color:var(--warn)">Couldn\'t reach the counter, so "in line" is approximate.</p>';
   return out;
 }
 
 function aiLogHtml(log) {
   if (!log || !log.length) return '<p class="help" style="margin:6px 0 0">Nothing logged yet. The next run — nightly or on this phone — will show up here.</p>';
-  const ENDED = { complete: 'finished the batch', quota: 'ran out of free requests', 'keys-rejected': 'no working API key',
+  const ENDED = { complete: 'finished the batch', quota: 'ran out of free requests', 'search-quota': 'web search used up for today', 'keys-rejected': 'no working API key',
     overloaded: 'Gemini was too busy', network: 'could not reach Gemini', paused: 'was still in a back-off',
     'paused-by-owner': 'you had it paused', crashed: 'crashed', 'cloud-error': 'could not reach the database' };
   return log.map(r => {
@@ -3338,7 +3388,7 @@ async function renderAiAdmin() {
     html += aiKeysHtml(st);
     if (paused && !st.userPaused)
       html += '<div class="statusline" style="color:var(--warn)">Backing off until ' + new Date(st.pausedUntil).toLocaleTimeString() +
-        ' (' + (st.pauseWhy === 'key' ? 'API key problem' : 'hit the free limit') + ') — it resumes by itself.</div>';
+        ' (' + (st.pauseWhy === 'key' ? 'API key problem' : st.pauseWhy === 'search' ? 'web search allowance used up for today' : 'hit the free limit') + '). It resumes by itself.</div>';
     if (errors2) html += '<div class="statusline" style="color:var(--bad)">' + fmt(errors2) + ' question' + (errors2 === 1 ? '' : 's') + ' gave up after 3 tries.</div>';
 
     // ── what has been and still needs to be done ──
@@ -3410,6 +3460,23 @@ async function renderAiAdmin() {
     });
     const lt = $('#aiLogToggle');
     if (lt) lt.onclick = () => { _aiLogOpen = !_aiLogOpen; renderAiAdmin(); };
+    const nt = $('#aiNeedsToggle');
+    if (nt) nt.onclick = () => { _aiNeedsOpen = !_aiNeedsOpen; renderAiAdmin(); };
+    const ns = $('#aiNeedsSearch');
+    if (ns) ns.oninput = debounce(async () => {
+      _aiNeedsQ = ns.value; await renderAiAdmin();
+      const again = $('#aiNeedsSearch'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+    }, 250);
+    const fg = $('#aiFillGaps');
+    if (fg) fg.onclick = async () => {
+      fg.disabled = true; fg.textContent = 'Adding to the queue…';
+      try {
+        const res = await aiBackfill((done, total) => { fg.textContent = 'Adding… ' + done + ' / ' + total; }, false);
+        if (res.error) toast('Couldn\'t reach the cloud', true);
+        else { toast(res.written ? fmt(res.written) + ' questions queued. Sources are required, so it may take several days.' : 'Nothing left to queue'); if (res.written) aiKick(0); }
+      } catch (e) { toast('Couldn\'t queue: ' + e.message, true); }
+      renderAiAdmin();
+    };
     const qc = $('#aiQCfgToggle');
     if (qc) qc.onclick = () => { _aiQCfgOpen = !_aiQCfgOpen; renderAiAdmin(); };
     card.querySelectorAll('[data-aiqoff]').forEach(b2 => b2.onclick = async () => {
@@ -3450,167 +3517,32 @@ async function renderAiAdmin() {
   } catch (e) { card.textContent = 'Couldn\'t read AI status: ' + e.message; }
 }
 
-// ─── APPLICATION PLAN ─────────────────────────────────────────────────────────
-// The one artifact the family actually produces each spring is a ranked slate:
-// one deer application and one elk application, each with a 1st, 2nd and 3rd
-// choice. Favourites were only ever a bookmark pile, so the ranking lived in
-// somebody's head. This stores it, and prices it using the odds the app
-// already computes.
-const PLAN_KEY = 'odfw_plan_v1';   // { year, deer:[huntKey|null x3], elk:[...] }
-// Oregon controlled-hunt applications are due May 15 FOR that same year, so
-// after the deadline the next slate you build is next year's.
-function applicationYear() {
-  const now = new Date();
-  return String(now.getFullYear() + (now > new Date(now.getFullYear(), 4, 15, 23, 59, 59) ? 1 : 0));
-}
-function loadPlan() {
-  const p = loadJSON(PLAN_KEY, null);
-  const yr = applicationYear();
-  if (!p || p.year !== yr) return { year: yr, deer: [null, null, null], elk: [null, null, null] };
-  return { year: yr, deer: (p.deer || []).slice(0, 3), elk: (p.elk || []).slice(0, 3) };
-}
-function savePlan(p) { saveJSON(PLAN_KEY, p); nfResync(); }
-function planSet(species, slot, huntKey) {
-  const p = loadPlan();
-  const arr = p[species] || (p[species] = [null, null, null]);
-  for (let i = 0; i < 3; i++) if (arr[i] === huntKey) arr[i] = null; // no duplicates
-  arr[slot] = huntKey;
-  savePlan(p);
-}
-function planClear(species, slot) { const p = loadPlan(); (p[species] || [])[slot] = null; savePlan(p); }
-function planSlotOf(huntKey, species) {
-  const arr = loadPlan()[species] || [];
-  const i = arr.indexOf(huntKey);
-  return i < 0 ? null : i;
-}
-const SLOT_NAMES = ['1st choice', '2nd choice', '3rd choice'];
-
-// What each slot is actually worth. Slot 0 uses the point-based draw; slots 1
-// and 2 draw from what's left over and never touch your points.
-function slotOutlook(h, slot) {
-  if (!h) return null;
-  if (slot === 0) {
-    const my = ptsFor(h), mo = myOdds(h, my);
-    const sure = h.pts100 !== null && my !== null && my >= h.pts100;
-    return { pct: sure ? 100 : (mo === null ? 0 : mo), sure,
-             cost: sure || (mo !== null && mo >= 25) ? (my || 0) : 0 };
-  }
-  const co = choiceOdds(h);
-  if (!co) return { pct: null, sure: false, cost: 0, unknown: true };
-  return { pct: slot === 1 ? co.o2 : co.o3, sure: false, cost: 0,
-           left: slot === 1 ? co.left1 : co.left2,
-           competing: slot === 1 ? co.ch.c2 : co.ch.c3, year: co.year, current: co.current };
-}
-// Rough chance of drawing SOMETHING off the slate. The passes run in order, so
-// treating them as independent is an approximation — labelled as one in the UI.
-function planOdds(species) {
-  const arr = loadPlan()[species] || [];
-  let miss = 1, known = false;
-  arr.forEach((k, i) => {
-    if (!k) return;
-    const [num, sp] = k.split('|');
-    const h = getH().find(x => x.huntNum === num && x.species === sp);
-    const o = slotOutlook(h, i);
-    if (!o || o.pct === null) return;
-    known = true;
-    miss *= (1 - Math.min(100, Math.max(0, o.pct)) / 100);
-  });
-  return known ? Math.round((1 - miss) * 100) : null;
-}
-
-function planCardHTML(h, species, slot) {
-  const key = h.huntNum + '|' + h.species;
-  const o = slotOutlook(h, slot);
-  const pctTxt = o.unknown || o.pct === null ? 'not published yet'
-    : o.sure ? 'a sure tag' : (o.pct >= 99 ? 'near-certain' : '~' + Math.round(o.pct) + '%');
-  const cost = '';
-  const extra = slot > 0 && o.left !== undefined && !o.unknown
-    ? '<div class="help" style="margin:4px 0 0;font-size:.72rem">' + fmt(o.left) + ' tags left after choice ' + slot + ' · ' + fmt(o.competing) + ' competing' + (o.current ? '' : ' (' + o.year + ' data)') + '</div>'
-    : '';
-  return '<div class="planrow">' +
-    '<div style="flex:1;min-width:0">' +
-      '<div><span class="cid" style="font-size:1.05rem">' + esc(h.huntNum) + '</span> <span style="font-weight:600">' + esc(h.huntName) + '</span></div>' +
-      '<div style="font-size:.9rem;margin-top:2px">Chance here: <strong style="color:var(--gold)">' + pctTxt + '</strong></div>' +
-      cost + extra +
-    '</div>' +
-    '<div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">' +
-      '<button class="bmini" data-planopen="' + esc(key) + '">Details</button>' +
-      '<button class="bmini dan" data-planclear="' + species + '|' + slot + '">Remove</button>' +
-    '</div></div>';
-}
-
-function planSectionHTML(species, considering) {
-  const plan = loadPlan();
-  const arr = plan[species] || [];
-  const label = species === 'elk' ? 'Elk' : 'Deer';
-  const pts = species === 'elk' ? P.elkPts : P.deerPts;
-  let html = '<div class="panel"><div class="pbody">' +
-    '<p class="ptitle">' + label + ' application' + (pts != null ? ' <span class="help" style="display:inline;margin:0">· ' + pts + ' point' + (pts === 1 ? '' : 's') + '</span>' : '') + '</p>';
-  let any = false;
-  for (let i = 0; i < 3; i++) {
-    const k = arr[i];
-    html += '<div class="slotlbl">' + SLOT_NAMES[i] + '</div>';
-    if (!k) { html += '<div class="slotempty">Empty</div>'; continue; }
-    const [num, sp] = k.split('|');
-    const h = getH().find(x => x.huntNum === num && x.species === sp);
-    if (!h) { html += '<div class="slotempty">' + esc(num) + ' isn\'t in the ' + esc(S.selectedYear) + ' data — it may have been renamed or retired. ' +
-      '<button class="bmini dan" data-planclear="' + species + '|' + i + '">Remove</button></div>'; continue; }
-    any = true;
-    html += planCardHTML(h, species, i);
-  }
-  const combined = planOdds(species);
-  if (any && combined !== null)
-    html += '<div class="planodds">Odds of drawing one of these: <strong>~' + combined + '%</strong></div>';
-  // everything starred but not slotted yet
-  const spare = considering.filter(f => f.species === species);
-  if (spare.length) {
-    html += '<div class="slotlbl" style="margin-top:14px">Still considering</div>';
-    html += spare.map(f => {
-      const h = getH().find(x => x.huntNum === f.huntNum && x.species === f.species);
-      const key = f.huntNum + '|' + f.species;
-      const name = h ? h.huntName : f.huntName;
-      const note = h ? '' : ' <span class="help" style="display:inline;margin:0">(not in ' + esc(S.selectedYear) + ' data)</span>';
-      return '<div class="planrow">' +
-        '<div style="flex:1;min-width:0"><span class="cid" style="font-size:1.05rem">' + esc(f.huntNum) + '</span> <span style="font-weight:600">' + esc(name) + '</span>' + note + '</div>' +
-        '<div style="display:flex;gap:5px;flex-shrink:0">' +
-          [0, 1, 2].map(i => '<button class="bmini" data-planput="' + species + '|' + i + '|' + esc(key) + '" title="Use as ' + SLOT_NAMES[i] + '">' + (i + 1) + '</button>').join('') +
-        '</div></div>';
-    }).join('');
-  }
-  if (!any && !spare.length)
-    html += '<p class="help" style="margin:6px 0 0">No ' + label.toLowerCase() + ' hunts saved yet. Tap the star on any hunt to add one.</p>';
-  return html + '</div></div>';
-}
-
+// ─── MY LIST ──────────────────────────────────────────────────────────────────
+// Just the hunts you've starred, deer then elk, as the same cards as the Hunts
+// tab. (It used to be a 1st/2nd/3rd-choice application builder; the family
+// doesn't fill applications out here, so it went.)
 function renderMyList() {
   const box = $('#mylistCards'); if (!box) return;
   const favs = loadFavs();
-  const plan = loadPlan();
-  const slotted = new Set([...(plan.deer || []), ...(plan.elk || [])].filter(Boolean));
-  const considering = favs.filter(f => !slotted.has(f.huntNum + '|' + f.species));
-  let html = '<h2 class="ptitle" style="font-size:1.35rem;margin:4px 2px 12px">My ' + esc(plan.year) + ' application</h2>';
-  html += planSectionHTML('deer', considering);
-  html += planSectionHTML('elk', considering);
-  if (!favs.length && !slotted.size)
-    html += '<div class="empty">Nothing saved yet.<br>Tap the star on any hunt to start your application.</div>';
+  if (!favs.length) {
+    box.innerHTML = '<div class="empty">Nothing saved yet.<br>Tap the star on any hunt to keep it here.</div>';
+    return;
+  }
+  let html = '';
+  for (const sp of ['deer', 'elk']) {
+    const mine = favs.filter(f => f.species === sp);
+    if (!mine.length) continue;
+    html += '<h2 class="ptitle" style="margin:6px 2px 10px">' + (sp === 'elk' ? 'Elk' : 'Deer') + '</h2>';
+    for (const f of mine) {
+      const h = getH().find(x => x.huntNum === f.huntNum && x.species === f.species);
+      html += h ? cardHTML(h)
+        : '<div class="card"><div class="crow1"><span class="cid">' + esc(f.huntNum) + '</span><span class="cname">' + esc(f.huntName || '') + '</span>' +
+          '<button type="button" class="cstar on" data-fav="' + esc(f.huntNum) + '_' + f.species + '" aria-pressed="true" aria-label="Remove ' + esc(f.huntNum) + ' from My List">' + starIc(true) + '</button></div>' +
+          '<p class="help" style="margin:6px 0 0">Not offered in ' + esc(S.selectedYear) + '.</p></div>';
+    }
+  }
   box.innerHTML = html;
-
-  box.querySelectorAll('[data-planput]').forEach(b => b.onclick = () => {
-    const [species, slot, key] = b.dataset.planput.split('|');
-    planSet(species, +slot, key.replace('|', '|'));
-    toast('Set as ' + SLOT_NAMES[+slot]);
-    renderMyList();
-  });
-  box.querySelectorAll('[data-planclear]').forEach(b => b.onclick = () => {
-    const [species, slot] = b.dataset.planclear.split('|');
-    planClear(species, +slot);
-    renderMyList();
-  });
-  box.querySelectorAll('[data-planopen]').forEach(b => b.onclick = () => {
-    const [num, sp] = b.dataset.planopen.split('|');
-    _lastFocus = b;
-    openDetail(num + '_' + sp);
-  });
+  wireCards(box);
 }
 
 // ─── FILTER + SORT ────────────────────────────────────────────────────────────
@@ -3649,11 +3581,6 @@ function sortHunts(hunts) {
   if(P.sort==='hard') return arr.sort((a,b)=>{
     const pa=a.pts100===null?-1:a.pts100, pb=b.pts100===null?-1:b.pts100;
     return pb-pa || cmpNum(a,b);
-  });
-  if(P.sort==='backup') return arr.sort((a,b)=>{
-    const ca=choiceOdds(a), cb=choiceOdds(b);
-    const oa=ca&&ca.left1>0?ca.o2:-1, ob=cb&&cb.left1>0?cb.o2:-1;
-    return ob-oa || ((cb?cb.left1:0)-(ca?ca.left1:0)) || cmpNum(a,b);
   });
   // 'best' — the silent grade: harvest success + antler size, scaled by drawability
   return arr.sort((a,b)=> grade(b)-grade(a) || cmpNum(a,b));
@@ -3700,12 +3627,9 @@ function cardHTML(h){
   const lowRep=bl&&bl.repRate!==null&&bl.repRate<LOW_REPORT;
   const succLbl=lowRep?'Few reported':(bl?(bl.n>1?`${bl.n}-yr success`:`${bl.years[0]} success`):'Success');
   const t=trendData(h);
-  // mo===null means no tier at or below your points has any record. Showing
-  // "<1%" there was a fabrication; show the rough estimate flagged as one.
-  const est = mo===null?estOdds(h,my):null;
-  const moTxt = my===null?'—':(mo!==null?fmtP(mo):(est!==null?'~'+fmtP(est):'—'));
-  const moLbl = my!==null&&mo===null&&est!==null ? 'Your odds (est.)'
-    : my!==null&&mo===null ? 'No data at your pts' : 'Your odds';
+  const od=oddsInfo(h,my);
+  const moTxt = oddsTxt(od);
+  const moLbl = my===null ? 'Add your points' : od===null ? 'No data at your pts' : 'Drew at your pts';
   const specials=specialTags(h).map(s=>`<span class="chip sp">${esc(s)}</span>`).join('');
   const fav=isFav(h.huntNum,h.species), sp=h.species==='elk'?'elk':'deer';
   return `<div class="card ${v.cls}" data-id="${esc(h.huntNum)}_${h.species}">
@@ -3714,23 +3638,15 @@ function cardHTML(h){
     <div class="chips"><span class="chip">${wLabel(h.weapon)}</span><span class="chip">${sp==='elk'?'Elk':'Deer'}</span>${specials}${(seasonOf(h)?.n)?'<span class="chip sp">Special rules</span>':''}</div>
     <div class="verdict">${v.text}</div>
     <div class="stats">
-      <div class="stat"><div class="n">${moTxt}</div><div class="l">${moLbl}</div></div>
+      <div class="stat"><div class="n"${/\d/.test(moTxt)?'':' style="font-size:.95rem;font-family:inherit;padding-top:4px"'}>${moTxt}</div><div class="l">${moLbl}</div></div>
       <div class="stat"><div class="n" ${lowRep?'style="color:var(--warn)"':''}>${succ==null?'—':fmtP(succ)}</div><div class="l" ${lowRep?'style="color:var(--warn)"':''}>${succLbl}</div></div>
-      <div class="stat"><div class="n">${h.pts100===null?'—':h.pts100}</div><div class="l">${h.pts100===null?'Random draw':'Pts for sure tag'}</div></div>
+      <div class="stat"><div class="n">${h.pts100===null?'—':h.pts100}</div><div class="l">${h.pts100===null?'No sure tag':'Sure-tag pts'}</div></div>
     </div>
     ${(()=>{const b=bl;
       if(!b) return `<div class="csize dim">No harvest reports yet</div>`;
       return b.top
-        ? `<div class="csize">${ic('ruler')}<span>Mostly <strong>${esc(b.top.label.toLowerCase())}</strong> · ${fmt(b.top.cnt)} of ${fmt(b.top.den)} ${sp==='elk'?'bulls':'bucks'}</span></div>`
+        ? `<div class="csize">${ic('ruler')}<span>Most common: <strong>${esc(b.top.label.toLowerCase())}</strong> · ${fmt(b.top.cnt)} of ${fmt(b.top.den)} ${sp==='elk'?'bulls':'bucks'}</span></div>`
         : `<div class="csize dim">${ic('ruler')}<span>Antler sizes not reported</span></div>`;})()}
-    ${(()=>{const tc=trendCaution(h);
-      if(!tc) return '';
-      return `<div class="ctrend harder">${ic('trend')}<span>Trending to ${tc.pts} pts for ${tc.year}</span></div>`;})()}
-    ${(()=>{const co=choiceOdds(h);
-      if(!co||co.left1<=0) return '';
-      const lbl=co.o2>=99?'near-certain':'~'+Math.round(co.o2)+'%';
-      const third=co.left2>0?`, 3rd ~${Math.round(co.o3)}%`:'';
-      return `<div class="cseason">${ic('swap')}<span>As a 2nd choice <strong>${lbl}</strong>${third} · ${fmt(co.left1)} tags left, ${fmt(co.ch.c2)} competing${co.current?'':' ('+co.year+')'}</span></div>`;})()}
     ${(()=>{const se=seasonOf(h);return se&&se.s?`<div class="cseason">${ic('cal')}<span>${esc(se.s)}</span></div>`:'';})()}
     ${t.sentence?`<div class="ctrend ${t.dir}">${ic('trend')}<span>${esc(t.sentence)}</span></div>`:''}
     <button class="detailbtn" data-open="${esc(h.huntNum)}_${h.species}">Details${ic('chev')}</button>
@@ -3903,75 +3819,34 @@ function openDetail(id, keepSel){
   const sps=specialTags(h);
   if(sps.length) html+=`<div class="chips" style="margin:-6px 0 14px">${sps.map(s=>`<span class="chip sp">${esc(s)}</span>`).join('')}</div>`;
 
-  {
-    const pc = pointCost(h), tc = trendCaution(h);
-    if (tc) html += `<div class="callout v-soon">${ic('trend')} Trending to <strong>${tc.pts} pts</strong> for ${tc.year}</div>`;
-    // put it straight onto the application without hunting for the star
-    const slot = planSlotOf(h.huntNum + '|' + h.species, h.species);
-    html += `<div class="sec" style="margin-bottom:14px"><h3>Your ${applicationYear()} application</h3>` +
-      `<div style="display:flex;gap:8px;flex-wrap:wrap">` +
-      [0,1,2].map(i => `<button class="btn" data-shplan="${i}" style="flex:1;min-width:96px;min-height:46px;font-size:.9rem;${slot===i?'background:var(--gold);border-color:var(--gold);color:var(--onaccent);font-weight:700':''}">${SLOT_NAMES[i]}</button>`).join('') +
-      (slot === null ? '' : `<button class="btn danger" data-shplan="off" style="flex:1;min-width:96px">Remove</button>`) +
-      `</div></div>`;
-  }
-  const se=seasonOf(h);
-  html+=`<div class="sec"><h3>${S.selectedYear} draw</h3>
-    <div class="kvg" style="margin-bottom:12px">
-      <div class="kv"><div class="k">Tags</div><div class="v">${fmt(h.tags)}</div></div>
-      <div class="kv"><div class="k">Resident applicants</div><div class="v">${fmt(h.residentApps)}</div></div>
-      <div class="kv"><div class="k">Drew</div><div class="v">${h.resOdds!=null?fmtP(h.resOdds):'—'}</div></div>
-      <div class="kv"><div class="k">Public land</div><div class="v">${(()=>{const pl=publicLandOf(h);return pl!=null?pl+'%':'—';})()}</div></div>
-    </div>
-    <button class="btn" id="unitMapBtn" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">${ic('map')} Unit map</button>
-    ${se?`<div class="kvg">
-      <div class="kv" style="grid-column:1/-1"><div class="k">Season</div><div class="v" style="font-size:1.05rem">${esc(se.s)}</div></div>
-      ${se.b?`<div class="kv" style="grid-column:1/-1"><div class="k">Bag limit</div><div class="v" style="font-size:.95rem;font-weight:600">${esc(se.b)}</div></div>`:''}
-    </div>`:`<p class="help">Season dates not loaded yet.</p>`}
+  const se=seasonOf(h), y=S.selectedYear;
+  // Every figure here is as ODFW reported it for the selected season. No
+  // estimates: the old "~x% est." guess and the modelled 2nd-choice odds are
+  // gone — ODFW publishes how many people listed a hunt 2nd, not who drew it.
+  const od=oddsInfo(h,my), ch=choicesOf(h);
+  const kv=(k,v,extra)=>`<div class="kv"${extra||''}><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  html+=`<div class="sec"><h3>${y} draw</h3><div class="kvg">`+
+    kv('Tags', fmt(h.tags))+
+    kv('Resident applicants', fmt(h.residentApps))+
+    kv('Drew (all residents)', h.resOdds!=null?fmtP(h.resOdds):'—')+
+    (my!==null ? kv('Drew at your '+my+' pts', oddsTxt(od)) : '')+
+    kv('Sure-tag pts', h.pts100===null?'None':h.pts100)+
+    kv('Drew at 0 pts', zeroPointTxt(h))+
+    kv('Random-draw tags', h.allDrew?'—':h.randomTags>0?fmt(h.randomTags)+' for '+fmt(h.randomPool)+' people':'0')+
+    (ch ? kv('Listed it 1st / 2nd', fmt(ch.c1)+' / '+fmt(ch.c2)) : '')+
+    `</div>${od&&(od.floor||od.randomOnly)?`<p class="help">ODFW counts random-draw winners only in the totals, not by points, so the rate at your points is a minimum.</p>`:''}</div>`;
+  const pl=publicLandOf(h);
+  html+=`<div class="sec"><h3>Season</h3>
+    ${se?`<div class="kvg" style="margin-bottom:12px">
+      ${kv('Dates ('+y+')', esc(se.s), ' style="grid-column:1/-1"')}
+      ${se.b?kv('Bag limit', esc(se.b), ' style="grid-column:1/-1"'):''}
+      ${pl!=null?kv('Public land in unit', pl+'%', ' style="grid-column:1/-1"'):''}
+    </div>`:`<p class="help">No ${y} season dates on file.</p>`}
+    <button class="btn" id="unitMapBtn" style="width:100%;border-color:var(--gold);color:var(--gold)">${ic('map')} Unit map</button>
   </div>`;
 
-  if(my!==null){
-    const dEst = mo===null?estOdds(h,my):null;
-    const dOdds = mo!==null ? fmtP(mo)
-      : dEst!==null ? `~${fmtP(dEst)}<div class="k" style="margin-top:2px">rough estimate</div>`
-      : 'Not on record';
-    html+=`<div class="sec"><h3>Your odds</h3>
-      <div class="kvg">
-        <div class="kv"><div class="k">Your points</div><div class="v">${my}</div></div>
-        <div class="kv"><div class="k">Your odds</div><div class="v">${dOdds}</div></div>
-        <div class="kv"><div class="k">Pts for sure tag</div><div class="v">${h.pts100===null?'Random':h.pts100}</div></div>
-        <div class="kv"><div class="k">Lowest points that drew</div><div class="v">${h.minPointsToDraw??'—'}</div></div>
-      </div></div>`;
-  }
-
   const hyrs=harvestYears(h);
-  // "Drawing it with 0 points" — built here but appended near the BOTTOM of the
-  // sheet (users want the how-hunters-did / trend info up top first).
   let zeroHtml='';
-  {
-    const co=choiceOdds(h);
-    const z=zeroPointOdds(h);
-    zeroHtml+=`<div class="sec"><h3>With 0 points</h3>`;
-    if(z!==null){
-      zeroHtml+=`<div class="kvg" style="margin-bottom:10px"><div class="kv" style="grid-column:1/-1"><div class="k">1st choice</div><div class="v">${z<1&&z>0?'<1%':fmtP(z)}</div></div></div>`;
-    }
-    if(co){
-      if(co.left1<=0){
-        zeroHtml+=`<div class="kvg" style="margin-bottom:10px"><div class="kv"><div class="k">2nd choice</div><div class="v" style="color:var(--bad)">None left</div></div><div class="kv"><div class="k">1st-choice apps / tags</div><div class="v">${fmt(co.ch.c1)} / ${fmt(co.tags)}</div></div></div>`;
-      } else {
-        zeroHtml+=`<div class="kvg" style="margin-bottom:10px">
-          <div class="kv"><div class="k">2nd choice</div><div class="v" style="color:var(--good)">${co.o2>=99?'~100%':Math.round(co.o2)+'%'}</div></div>
-          <div class="kv"><div class="k">Leftover tags / 2nd apps</div><div class="v">${fmt(co.left1)} / ${fmt(co.ch.c2)}</div></div>
-        </div>
-`;
-      }
-      if(!co.current) zeroHtml+=`<p class="help">${co.year} choice counts</p>`;
-    } else if(z===null){
-      zeroHtml+=`<p class="help">No data.</p>`;
-    } else {
-
-    }
-    zeroHtml+=`</div>`;
-  }
   if(hyrs.length){
     const selYr = sheetHSel && hyrs.some(r=>r.year===sheetHSel) ? sheetHSel : 'avg';
     const b = selYr==='avg' ? blendHarvest(h,3) : null;
@@ -3991,27 +3866,27 @@ function openDetail(id, keepSel){
     } else {
       tagsIssued = findH(selYr,h.huntNum,h.species)?.tags ?? null;
     }
-    const per=b?' per year':'', avgTag=b?' (avg/yr)':'';
+    const per=b?' / yr':'';
     // When ODFW's harvest survey covers MORE hunters than the controlled tags,
     // this unit is hunted under multiple tag types (general-season + controlled).
     // The harvest figures then describe everyone in the unit, not just the
     // controlled-tag holders — so tags-issued and filled aren't the same pool.
     const mixedPool = (tagsIssued!=null && hunters!=null && hunters > tagsIssued*1.15);
     html+=`<div class="kvg" style="margin-bottom:10px">
-        <div class="kv"><div class="k">Success</div><div class="v" style="color:var(--good)">${fmtP(succ)}</div></div>
-        <div class="kv"><div class="k">Controlled tags</div><div class="v">${tagsIssued==null?'—':fmt(tagsIssued)}</div></div>
-        <div class="kv"><div class="k">Hunters in unit</div><div class="v">${fmt(hunters)}</div></div>
-        <div class="kv"><div class="k">${h.species==='elk'?'Elk':'Deer'} taken</div><div class="v">${fmt(taken)}</div></div>
+        <div class="kv"><div class="k">Success</div><div class="v" style="color:var(--good)">${succ==null?'—':fmtP(succ)}</div></div>
+        <div class="kv"><div class="k">Controlled tags${per}</div><div class="v">${tagsIssued==null?'—':fmt(tagsIssued)}</div></div>
+        <div class="kv"><div class="k">Hunters reporting${per}</div><div class="v">${fmt(hunters)}</div></div>
+        <div class="kv"><div class="k">${h.species==='elk'?'Elk':'Deer'} taken${per}</div><div class="v">${fmt(taken)}</div></div>
         <div class="kv"><div class="k">Days per hunter</div><div class="v">${days??'—'}</div></div>
         <div class="kv"><div class="k">${b?'Seasons':'Season'}</div><div class="v">${b?b.years[b.years.length-1]+'–'+b.years[0]:selYr}</div></div>
       </div>
-      ${mixedPool?`<p class="help" style="margin:-2px 0 12px">Includes general-season hunters in the unit.</p>`:''}
+      ${mixedPool?`<p class="help" style="margin:-2px 0 12px">ODFW's harvest survey reports more hunters than controlled tags for this hunt.</p>`:''}
 `;
     // flag thin reporting — success rates from a fraction of tag holders skew high
     {
       const repN = b ? b.repN : hunters, tagsN = b ? b.tagN : (tagsIssued ?? 0);
       if (tagsN > 0 && repN / tagsN < LOW_REPORT) {
-        html+=`<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem;margin-bottom:14px">${ic('alert')} Only ${Math.round(repN/tagsN*100)}% of tags reported. Real success is likely lower.</p>`;
+        html+=`<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:11px 13px;border-radius:10px;font-size:.9rem;margin-bottom:14px">${ic('alert')} Only ${Math.round(repN/tagsN*100)}% of tag holders reported, so success is based on few hunters.</p>`;
       }
     }
     // antler sizes as fractions (animals of that class ÷ total antlered animals)
@@ -4050,17 +3925,13 @@ function openDetail(id, keepSel){
     if(t.sentence) html+=`<p class="plain" style="${t.dir==='harder'?'color:var(--warn)':t.dir==='easier'?'color:var(--good)':''}">${esc(t.sentence)}</p>`;
     if(pr.length>=2){
       const mx=Math.max(...pr.map(r=>r.pts100),1);
-      const pred=predictPts(h);
+      const pred=null;   // no projections: past draws only
       const mx2=pred?Math.max(mx,pred.pts,1):mx;
       html+=`<p class="help">Sure-tag points by year</p><div class="trendline">${pr.map(r=>
         `<div class="tcol"><span class="tval">${r.pts100}</span><div class="tbar" style="height:${Math.max(6,r.pts100/mx2*46)}px"></div><span class="tyr">${r.year}</span></div>`).join('')}${pred?`<div class="tcol"><span class="tval" style="color:var(--gold)">~${pred.pts}</span><div class="tbar pred" style="height:${Math.max(6,pred.pts/mx2*46)}px"></div><span class="tyr">${pred.year}</span></div>`:''}</div>`;
-      if(pred){
-        const my=ptsFor(h);
-        html+=`<p class="help">${pred.year} trend: ~${pred.pts} pts${my!==null&&h.pts100!==null&&my<h.pts100&&my+1>=pred.pts?' (in reach next year)':''}</p>`;
-      }
     }
     html+=`<table class="simple"><thead><tr><th>Year</th><th>Sure-tag pts</th><th>Hunters / Taken</th><th>Success</th><th>Ctrl tags</th></tr></thead><tbody>
-      ${t.rows.map(r=>`<tr><td>${r.year}</td><td>${r.pts100===null?'Luck':r.pts100}</td><td>${r.hunters==null?'—':fmt(r.hunters)+' / '+fmt(r.harvested)}</td><td>${r.success==null?'—':fmtP(r.success)+(r.hunters!=null&&r.tags>0&&r.hunters/r.tags<LOW_REPORT?' ⚠':'')}</td><td>${fmt(r.tags)}</td></tr>`).join('')}
+      ${t.rows.map(r=>`<tr><td>${r.year}</td><td>${r.pts100===null?'None':r.pts100}</td><td>${r.hunters==null?'—':fmt(r.hunters)+' / '+fmt(r.harvested)}</td><td>${r.success==null?'—':fmtP(r.success)+(r.hunters!=null&&r.tags>0&&r.hunters/r.tags<LOW_REPORT?' ⚠':'')}</td><td>${fmt(r.tags)}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
 
@@ -4095,17 +3966,6 @@ function openDetail(id, keepSel){
   $('#shBody').querySelectorAll('[id^="ubdesc"][id$="-btn"]').forEach(b=>{
     const target=document.getElementById(b.id.replace('-btn',''));
     b.onclick=()=>{ const open=target.style.display!=='none'; target.style.display=open?'none':'block'; b.textContent=open?'Show official boundary description ▾':'Hide official boundary description ▴'; };
-  });
-  $('#shBody').querySelectorAll('[data-shplan]').forEach(b => b.onclick = () => {
-    const v = b.dataset.shplan, key = h.huntNum + '|' + h.species;
-    if (v === 'off') { const i = planSlotOf(key, h.species); if (i !== null) planClear(h.species, i); toast('Removed from your application'); }
-    else { planSet(h.species, +v, key);
-      // star it too, so it also appears in the plan's "still considering" list
-      if (!isFav(h.huntNum, h.species)) toggleFav(h.huntNum, h.species);
-      toast('Set as your ' + SLOT_NAMES[+v] + ' for ' + h.species); }
-    renderMyList(); renderCards();
-    const keep = $('#sheet').scrollTop;
-    openDetail(sheetId, true); $('#sheet').scrollTop = keep;
   });
   const umb=$('#unitMapBtn'); if(umb) umb.onclick=()=>showUnitMap(h);
   loadReqsInto(h);
@@ -4169,7 +4029,7 @@ let _lastFocus=null;
 
 // ─── RENDER: My List ──────────────────────────────────────────────────────────
 // ─── PREMIUM HUNTS (L/M/N series, separate random draw) ─────────────────────
-let premSpecies = 'deer', premSort = 'rec';
+let premSpecies = 'deer', premSort = 'apps';
 const PREM_LETTER = { deer:'L', elk:'M', pronghorn:'N' };
 // Premium data for the selected year, most-recent fallback if this year is empty
 function premData(){
@@ -4290,15 +4150,14 @@ function renderPremium(){
   }
   premScore(rows);
   const sorts={
-    rec:(a,b)=>b.rec-a.rec,
     apps:(a,b)=>(a.ch?.tot||1e9)-(b.ch?.tot||1e9),
     succ:(a,b)=>((b.us?.succ)??-1)-((a.us?.succ)??-1),
-    size:(a,b)=>((b.us?.sizeIdx)??-1)-((a.us?.sizeIdx)??-1)
+    num:(a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})
   };
-  rows.sort(sorts[premSort]||sorts.rec);
+  rows.sort(sorts[premSort]||sorts.apps);
   const nNew=rows.filter(r=>r.isNew).length;
   const banner = (current ? '' : `<div class="syncnote ok" style="border-radius:12px;margin-bottom:8px">Showing ${year||'—'} premium applicants — the newest available.</div>`)
-    + (nNew ? `<div class="syncnote" style="border-radius:12px;margin-bottom:12px">${nNew} hunt${nNew===1?'':'s'} below ${nNew===1?'is':'are'} new or has no applicant history yet — still a real hunt you can put in for.</div>` : '');
+    + (nNew ? '' : '');
   box.innerHTML = banner + rows.map((r,i)=>{
     const {id,ch,nm,us,hist,isNew}=r;
     // trend vs prior year
@@ -4308,15 +4167,13 @@ function renderPremium(){
       const d=cur2-prev;
       if(Math.abs(d)/prev>0.03) trend=` <span style="font-size:.75rem;color:${d>0?'var(--warn)':'var(--good)'}">${d>0?'▲':'▼'} ${Math.abs(Math.round(d/prev*100))}%</span>`;
     }
-    const best = premSort==='rec' && i===0 && !isNew ? `<span class="chip sp">Best bet</span>` : '';
-    const newChip = isNew ? `<span class="chip" style="background:var(--dim);color:var(--onaccent)">No applicant history yet</span>` : '';
+    const newChip = isNew ? `<span class="chip">No applicant history</span>` : '';
     return `<div class="card v-luck" data-premopen="${esc(id)}">
       <div class="crow1"><span class="cid">${esc(id)}</span><span class="cname">${esc(nm||'Unit '+id.replace(/^[LMN]/,''))}</span></div>
-      <div class="chips"><span class="chip sp">Premium ${premSpecies}</span><span class="chip">Aug 1 – Nov 30</span>${best}${newChip}</div>
-      <div class="stats">
-        <div class="stat"><div class="n">${ch?fmt(ch.tot)+trend:'—'}</div><div class="l">Applicants</div></div>
-        <div class="stat"><div class="n">${us&&us.succ!=null?us.succ+'%':'—'}</div><div class="l">Unit success</div></div>
-        <div class="stat"><div class="n" style="font-size:.95rem">${us&&us.sizeLabel?esc(us.sizeLabel):'—'}</div><div class="l">Typical size</div></div>
+      <div class="chips"><span class="chip sp">Premium ${premSpecies}</span>${newChip}</div>
+      <div class="stats" style="grid-template-columns:1fr 1fr">
+        <div class="stat"><div class="n">${ch?fmt(ch.tot)+trend:'—'}</div><div class="l">${year?esc(year)+' applicants':'Applicants'}</div></div>
+        <div class="stat"><div class="n">${us&&us.succ!=null?us.succ+'%':'—'}</div><div class="l">Unit success, regular hunts</div></div>
       </div>
     </div>`;
   }).join('');
@@ -4344,18 +4201,13 @@ function openPremDetail(id){
     }
   } else html += `<p class="plain">${fmt(ch.tot)} total applicants.</p>`;
   html += `</div>`;
-  html += `<div class="sec"><h3>The hunt</h3>
-    <div class="kvg"><div class="kv" style="grid-column:1/-1"><div class="k">Season</div><div class="v">Aug 1 – Nov 30</div></div></div>
-    <p class="help">One tag per unit, drawn at random — everyone has the same chance. It's an additional tag on top of your regular one, valid across the whole ${sp==='pronghorn'?'hunt area':'unit'}. See the regulations for exact boundaries.</p>
-  </div>`;
   if(us){
     html+=`<div class="sec"><h3>This unit</h3>
       <div class="kvg">
         <div class="kv"><div class="k">Public land</div><div class="v" style="color:${us.pubLand!=null?(us.pubLand>=50?'var(--good)':us.pubLand>=25?'var(--gold)':'var(--warn)'):'inherit'}">${us.pubLand!=null?us.pubLand+'%':'—'}</div></div>
-        <div class="kv"><div class="k">Success rate</div><div class="v">${us.succ!=null?us.succ+'%':'—'}</div></div>
-        <div class="kv"><div class="k">Typical size taken</div><div class="v" style="font-size:.95rem">${us.sizeLabel?esc(us.sizeLabel):'—'}</div></div>
+        <div class="kv"><div class="k">Success, regular hunts</div><div class="v">${us.succ!=null?us.succ+'%':'—'}</div></div>
       </div>
-      <p class="help">Success and size are from the unit's regular ${sp} hunts (last 3 seasons of harvest reports) — the best available picture of what this ground produces, since ODFW doesn't publish premium-tag harvest separately. Public land % is ODFW's official figure for the whole unit.</p>
+      <p class="help">From the unit's regular ${sp} hunts. ODFW doesn't publish premium-tag harvest.</p>
     </div>`;
   }
   $('#shBody').innerHTML=html;
@@ -4363,7 +4215,6 @@ function openPremDetail(id){
   syncSheets();
 }
 
-// (renderMyList now lives with the application-plan code above.)
 
 // ─── RENDER: admin ────────────────────────────────────────────────────────────
 function renderSpecialMgr(){
@@ -5108,7 +4959,7 @@ function wire(){
   renderSpChecks();
   spSum();
   // Rebuilding the whole card list per keystroke made typing stutter on phones.
-  wireQa();
+
   $('#fSearch').oninput=debounce(()=>renderCards(),120);
   // applyAiOverrides is year-scoped, so switching seasons has to re-run it —
   // otherwise the owner's audit resolutions silently stop applying the moment
@@ -5170,8 +5021,6 @@ function wire(){
     if(!db){ toast('Cloud unreachable', true); return; }
     const want=new Set();
     loadFavs().forEach(f=>want.add(f.huntNum+'_'+f.species));
-    const plan=loadPlan();
-    ['deer','elk'].forEach(sp=>(plan[sp]||[]).forEach(k=>{ if(k){ const [n,s2]=k.split('|'); want.add(n+'_'+s2); } }));
     if(!want.size){ toast('Star a few hunts in My List first', true); return; }
     const label=prioBtn.textContent;
     prioBtn.disabled=true; prioBtn.textContent='Reordering…';
@@ -5449,14 +5298,9 @@ async function nfSync() {
     await sub.unsubscribe().catch(() => {}); sub = null;
   }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(cfg.publicKey) });
-  // Saved hunts plus the application slate, with names so a notification can
-  // say "231 Metolius" rather than a bare key.
+  // Saved hunts, with names so a notification can say "231 Metolius".
   const names = {};
   loadFavs().forEach(f => { names[f.huntNum + '_' + f.species] = f.huntName || ''; });
-  const plan = loadPlan();
-  ['deer', 'elk'].forEach(sp => (plan[sp] || []).forEach(k => { if (!k) return;
-    const [n, s2] = k.split('|'), hk = n + '_' + s2;
-    if (!(hk in names)) names[hk] = (getH().find(h => h.huntNum === n && h.species === s2) || {}).huntName || ''; }));
   const favs = Object.keys(names).slice(0, 150);
   await db.collection('push_subs').doc(await nfDocId(sub.endpoint)).set({
     sub: JSON.stringify(sub.toJSON()), cats: o.cats, favs,
