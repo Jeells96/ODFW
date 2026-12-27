@@ -47,9 +47,12 @@ whatever is on `main` is what the family sees.
   assets, never caches Firestore or Gemini.
 - `scripts/fetch-odfw.mjs` — monthly ODFW scraper (draw XLSX + harvest PDF).
 - `scripts/ai-queue.mjs` — headless Gemini queue drainer for the nightly Action.
-- `scripts/notify.mjs` — web push sender, run by the nightly job after the
-  drain. Deadline reminders (May 1/12/15, ~June 20), new ODFW data, answers
-  for saved hunts. Dedupes via `meta/pushState`, reports to `meta/push`.
+- `worker/push-worker.js` — Cloudflare Worker (`hunt-planner-push`, daily
+  cron 15:00 UTC) that sends web push: deadline reminders (May 1/12/15,
+  ~June 20), new ODFW data, answers for saved hunts. Dedupes via
+  `meta/pushState`, reports to `meta/push` (shown in Owner tools). Web Push
+  encryption and VAPID signing are hand-written on WebCrypto because the
+  web-push npm package doesn't run in Workers.
 - `scripts/scrape-synopsis.py` — pulls yellow-highlighted changes out of the
   Big Game Synopsis PDF.
 
@@ -100,13 +103,16 @@ whatever is on `main` is what the family sees.
 - **The Gemini key is intentionally in the client.** Free tier, no billing
   attached — the owner's explicit choice. It is base64-wrapped only because
   GitHub push protection blocks the literal string. Same for `scripts/ai-queue.mjs`.
-- **Push keys.** The VAPID public key is `meta/push.publicKey`; the private key
-  is ONLY the repo secret `VAPID_PRIVATE_KEY`. The owner creates the pair in
-  Owner tools on their own phone and pastes the private half into GitHub —
-  it must never be committed, logged, or pass through chat. The sandbox's
-  GitHub proxy blocks the Actions secrets API, so don't try to set it from
-  here. `notify.mjs` checks the secret matches the public key and reports a
-  mismatch to Owner tools instead of failing silently.
+- **Push keys.** The VAPID public key is `meta/push.publicKey` and the Worker
+  var `VAPID_PUBLIC_KEY`; the private key exists ONLY as the Worker secret
+  `VAPID_PRIVATE_JWK`. Never commit, log or print it. The Worker checks the
+  pair matches before signing and reports a mismatch to Owner tools.
+- **Deploying the Worker** uses the Cloudflare token saved on this repo's own
+  cloud environment ("ODFW"), entered via the secure credential form — not the
+  default environment's token, which belongs to another project. Redeploy:
+  `PUT /accounts/{id}/workers/scripts/hunt-planner-push` (multipart, module
+  syntax, metadata with `keep_bindings: ["secret_text"]` so the secret
+  survives). New cron schedules took ~10 min to start firing.
 - **Design tokens keep their old names.** `--gold` is the accent (blaze
   orange), `--card2` an inset surface, `--onaccent` text on the accent. Inline
   styles across the script reference these, so change values, not names.

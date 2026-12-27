@@ -32,17 +32,6 @@ jobs:
       - name: Process queued AI questions
         run: node scripts/ai-queue.mjs --max 250
 
-      # Push notifications (deadline reminders, new ODFW data, answers for saved
-      # hunts). Runs even if the drain failed. Without the VAPID_PRIVATE_KEY
-      # secret it just reports "waiting for the secret" to Owner tools.
-      - name: Send notifications
-        if: always()
-        env:
-          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-        run: |
-          npm install --no-save --no-audit --no-fund --silent web-push@3
-          node scripts/notify.mjs
-
       # GitHub switches off scheduled workflows in a public repo after 60 days
       # without a commit. That silently killed both of these on 2026-11-16 —
       # the app's data never needs a commit, so nothing ever reset the clock.

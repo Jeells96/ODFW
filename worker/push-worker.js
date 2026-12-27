@@ -1,35 +1,109 @@
-// Push notification sender — runs at the end of the nightly AI job.
+// Hunt Planner push sender — a Cloudflare Worker on a daily cron.
 //
-//   node scripts/notify.mjs          send whatever is due
-//   node scripts/notify.mjs --dry    work out what would be sent, send nothing
-//
-// Phones subscribe from the app (Settings › Notifications) and land in the
-// push_subs collection with their choices: deadline / data / answers, plus the
-// hunts they've saved. Three kinds of notification:
+// Phones subscribe from the app (Settings › Notifications) into the Firestore
+// collection push_subs, with their choices (deadline / data / answers) and the
+// hunts they've saved. Once a day this Worker works out what's due and sends:
 //   deadline  May 1 (two weeks), May 12 (three days), May 15 (last day), and
 //             around June 20 when draw results usually post
 //   data      the monthly ODFW fetch loaded something new (meta/autoUpdate)
 //   answers   AI research landed for a hunt that phone has saved
-// meta/pushState remembers what has been sent so nothing goes out twice, and
-// meta/push carries the owner-facing status shown in Owner tools.
+// meta/pushState remembers what has been sent; meta/push carries the status
+// Owner tools shows.
 //
-// Keys: the owner creates the pair in Owner tools on their own phone. The
-// public half is meta/push.publicKey; the private half is the repo secret
-// VAPID_PRIVATE_KEY and is checked against the public half before anything is
-// signed, so a mismatched secret reports itself instead of failing silently.
-import webpush from 'web-push';
-import { createECDH } from 'node:crypto';
+// Why Cloudflare and not the nightly GitHub job: the private VAPID key has to
+// live somewhere secret, and a Worker secret is that place. It also runs on
+// time, and Cloudflare doesn't switch off idle schedules the way GitHub did.
+//
+// The web-push npm package needs Node internals Workers don't have, so the
+// two pieces of Web Push are done here with WebCrypto:
+//   - RFC 8291 payload encryption (aes128gcm)
+//   - RFC 8292 VAPID authorization (an ES256 JWT)
+//
+// Secrets / vars:
+//   VAPID_PRIVATE_JWK  secret: the private key as a JWK (kty, crv, d, x, y)
+//   VAPID_PUBLIC_KEY   var: the matching public key, base64url (65 bytes)
+//   RUN_TOKEN          secret: lets an owner trigger a run by hand (POST /run)
 
 const PROJECT = 'oregon-hunting';
 const API_KEY = 'AIzaSyCqbU875vWyWS0dQWr0hoqVRscH2AtU_v4'; // Firebase web key (public by design)
-const BASE = process.env.FS_BASE ||
-  `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 const SITE = 'https://jeells96.github.io/ODFW/';
-const PRIV = (process.env.VAPID_PRIVATE_KEY || '').trim();
-const DRY = process.argv.includes('--dry');
-const NOW = process.env.NOTIFY_NOW ? new Date(process.env.NOTIFY_NOW) : new Date(); // tests pin the clock
+
+export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(run(env).catch(e => reportCrash(env, e))); },
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (u.pathname === '/run' && req.method === 'POST') {
+      if (!env.RUN_TOKEN || req.headers.get('authorization') !== 'Bearer ' + env.RUN_TOKEN) return new Response('no', { status: 401 });
+      try { return Response.json(await run(env)); }
+      catch (e) { await reportCrash(env, e); return Response.json({ error: String(e.message || e) }, { status: 500 }); }
+    }
+    return Response.json({ service: 'hunt-planner-push', ok: true });
+  }
+};
+
+// ── base64url / bytes ───────────────────────────────────────────────────────
+const enc = new TextEncoder();
+const b64u = buf => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4);
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const cat = (...parts) => { const n = parts.reduce((a, p) => a + p.length, 0), out = new Uint8Array(n); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+
+// ── RFC 8291: encrypt one payload for one subscription ──────────────────────
+async function hkdf(salt, ikm, info, bytes) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, bytes * 8));
+}
+export async function encryptPayload(sub, plaintext) {
+  const uaPublic = unb64u(sub.keys.p256dh), authSecret = unb64u(sub.keys.auth);
+  const as = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, as.privateKey, 256));
+  const ikm = await hkdf(authSecret, ecdh, cat(enc.encode('WebPush: info\0'), uaPublic, asPublic), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  // one record: the payload, then the 0x02 "last record" delimiter
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, cat(enc.encode(plaintext), new Uint8Array([2]))));
+  const rs = new Uint8Array([0, 0, 16, 0]);            // record size 4096
+  return cat(salt, rs, new Uint8Array([asPublic.length]), asPublic, ct);
+}
+
+// ── RFC 8292: VAPID header, one JWT per push-service origin per run ─────────
+async function vapidSigner(env) {
+  const jwk = JSON.parse(env.VAPID_PRIVATE_JWK);
+  const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: jwk.d, x: jwk.x, y: jwk.y, ext: true },
+    { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const cache = new Map();
+  return async endpoint => {
+    const aud = new URL(endpoint).origin;
+    if (!cache.has(aud)) {
+      const head = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+      const body = b64u(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SITE })));
+      const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body));
+      cache.set(aud, `vapid t=${head}.${body}.${b64u(sig)}, k=${env.VAPID_PUBLIC_KEY}`);
+    }
+    return cache.get(aud);
+  };
+}
+// The public half the phones subscribed with must be the one this key signs as.
+async function publicFromJwk(jwkStr) {
+  const j = JSON.parse(jwkStr);
+  return b64u(cat(new Uint8Array([4]), unb64u(j.x), unb64u(j.y)));
+}
+async function sendPush(sub, payload, sign, opts) {
+  const body = await encryptPayload(sub, payload);
+  const res = await fetch(sub.endpoint, { method: 'POST', body, headers: {
+    'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+    TTL: String(opts.ttl || 172800), Urgency: opts.urgency || 'normal', Authorization: await sign(sub.endpoint) } });
+  if (!res.ok) { const e = new Error(`push ${res.status}`); e.statusCode = res.status; e.body = (await res.text()).slice(0, 200); throw e; }
+}
 
 // ── Firestore REST ──────────────────────────────────────────────────────────
+let BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 async function fs_(method, path, body) {
   const url = `${BASE}/${path}${path.includes('?') ? '&' : '?'}key=${API_KEY}`;
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -53,7 +127,6 @@ const tv = v => typeof v === 'boolean' ? { booleanValue: v }
 const mask = fields => fields.map(f => 'updateMask.fieldPaths=' + f).join('&');
 async function getDoc(path) { return fieldsOf(await fs_('GET', path)); }
 async function patch(path, obj) {
-  if (DRY) { console.log(`[dry] would write ${path}`, obj); return; }
   const keys = Object.keys(obj); if (!keys.length) return;
   await fs_('PATCH', `${path}?${mask(keys)}`, { fields: Object.fromEntries(keys.map(k => [k, tv(obj[k])])) });
 }
@@ -87,7 +160,7 @@ const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday
 
 // Calendar reminders. Only the most recent stage that has arrived is sent, so a
 // night the job didn't run never produces a burst of stale reminders later.
-export function deadlineEvent(now, sent) {
+function deadlineEvent(now, sent) {
   const p = pacific(now);
   const closeDay = WEEKDAY[new Date(Date.UTC(p.y, 4, 15)).getUTCDay()];
   const stages = [
@@ -106,7 +179,7 @@ export function deadlineEvent(now, sent) {
   return null;
 }
 // The monthly fetch's own summary says whether it loaded anything.
-export function dataEvent(auto, state) {
+function dataEvent(auto, state) {
   const at = auto.lastRun ? Date.parse(auto.lastRun) : 0;
   if (!at || !(at > (state.dataAt || 0)) || !/^loaded/.test(auto.summary || '')) return null;
   const good = String(auto.details || '').split(' | ').map(s => s.trim())
@@ -115,7 +188,7 @@ export function dataEvent(auto, state) {
   return { id: `data-${at}`, cat: 'data', title: 'New ODFW data', body: body.charAt(0).toUpperCase() + body.slice(1), url: './', tag: 'data', at };
 }
 // One notification per phone, covering whichever of its saved hunts got answers.
-export function answersPayload(sub, fresh) {
+function answersPayload(sub, fresh) {
   const hits = (sub.favs || []).filter(k => fresh.has(k));
   if (!hits.length) return null;
   let names = {}; try { names = JSON.parse(sub.names || '{}'); } catch (_) {}
@@ -128,32 +201,31 @@ export function answersPayload(sub, fresh) {
   return { title: 'New research for your saved hunts', body: shown + (hits.length > 3 ? ` and ${hits.length - 3} more` : ''), url: './', tag: 'answers' };
 }
 
-// ── main ────────────────────────────────────────────────────────────────────
-async function main() {
-  const cfg = await getDoc('meta/push');
+
+// ── the run ─────────────────────────────────────────────────────────────────
+async function reportCrash(env, e) {
+  if (env.FS_BASE) BASE = env.FS_BASE;
+  await patch('meta/push', { senderAt: Date.now(), senderOk: false, senderNote: 'Last run crashed: ' + String(e.message || e).slice(0, 150) }).catch(() => {});
+}
+export async function run(env) {
+  if (env.FS_BASE) BASE = env.FS_BASE;          // tests point this at a fake Firestore
+  const NOW = env.NOW ? new Date(env.NOW) : new Date();
   const report = { senderAt: Date.now() };
-  if (!cfg.publicKey) {
-    console.log('[push] no keys yet — create them in Owner tools');
-    return patch('meta/push', { ...report, senderOk: false, senderNote: 'No keys yet. Tap Create notification keys.' });
+  const cfg = await getDoc('meta/push');
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) {
+    await patch('meta/push', { ...report, senderOk: false, senderNote: 'The Worker has no key. Re-run the notification setup.' });
+    return { ok: false, why: 'no-key' };
   }
-  if (!PRIV) {
-    console.log('[push] VAPID_PRIVATE_KEY secret is not set');
-    return patch('meta/push', { ...report, senderOk: false, senderNote: 'Waiting for the VAPID_PRIVATE_KEY secret in GitHub.' });
+  if (await publicFromJwk(env.VAPID_PRIVATE_JWK) !== env.VAPID_PUBLIC_KEY || cfg.publicKey !== env.VAPID_PUBLIC_KEY) {
+    await patch('meta/push', { ...report, senderOk: false, senderNote: 'The Worker\'s key doesn\'t match the app\'s. Re-run the notification setup.' });
+    return { ok: false, why: 'mismatch' };
   }
-  let derived = '';
-  try { const e = createECDH('prime256v1'); e.setPrivateKey(Buffer.from(PRIV, 'base64url')); derived = e.getPublicKey().toString('base64url'); } catch (_) {}
-  if (derived !== cfg.publicKey) {
-    console.log('[push] the secret does not match meta/push.publicKey');
-    return patch('meta/push', { ...report, senderOk: false,
-      senderNote: 'The GitHub secret doesn\'t match the app\'s keys. Make new keys and replace the secret.' });
-  }
-  webpush.setVapidDetails(SITE, cfg.publicKey, PRIV);
+  const sign = await vapidSigner(env);
 
   const state = await getDoc('meta/pushState');
   const sent = state.sent ? JSON.parse(state.sent) : {};
   const nextState = {};
-  const subs = (await listAll('push_subs')).filter(s => s.key === cfg.publicKey && s.sub);
-  console.log(`[push] ${subs.length} subscribed device(s)`);
+  const subs = (await listAll('push_subs')).filter(s => s.key === env.VAPID_PUBLIC_KEY && s.sub);
 
   // First run for each stream starts the clock at now: nobody gets a backlog
   // of every answer ever written the night notifications are switched on.
@@ -161,7 +233,7 @@ async function main() {
   if (state.dataAt == null) nextState.dataAt = auto.lastRun ? Date.parse(auto.lastRun) : Date.now();
   if (state.answersAt == null) nextState.answersAt = Date.now();
 
-  const jobs = [];   // [sub, payload, cat]
+  const jobs = [];
   const dl = deadlineEvent(NOW, sent);
   if (dl) { subs.forEach(s => jobs.push([s, dl, 'deadline'])); sent[dl.id] = Date.now(); }
   if (state.dataAt != null) {
@@ -180,31 +252,22 @@ async function main() {
 
   let ok = 0, gone = 0, failed = 0;
   const what = new Set();
-  for (const [s, p, cat] of jobs) {
-    if (s.cats && s.cats[cat] === false) continue;   // this phone switched that kind off
+  for (const [s, p, kind] of jobs) {
+    if (s.cats && s.cats[kind] === false) continue;    // this phone switched that kind off
     const payload = JSON.stringify({ title: p.title, body: p.body, url: p.url, tag: p.tag });
-    if (DRY) { console.log(`[dry] → ${s.device || '?'} ${s.id.slice(0, 6)}: ${p.title} — ${p.body}`); ok++; what.add(p.title); continue; }
     try {
-      await webpush.sendNotification(JSON.parse(s.sub), payload, { TTL: 2 * 86400, urgency: cat === 'deadline' ? 'high' : 'normal' });
+      await sendPush(JSON.parse(s.sub), payload, sign, { urgency: kind === 'deadline' ? 'high' : 'normal' });
       ok++; what.add(p.title);
     } catch (e) {
       // 404/410: the phone uninstalled the app or revoked permission.
       if (e.statusCode === 404 || e.statusCode === 410) { gone++; await fs_('DELETE', `push_subs/${s.id}`).catch(() => {}); }
-      else { failed++; console.log(`[push] ✗ ${s.id.slice(0, 6)}: ${e.statusCode || ''} ${e.body || e.message}`); }
+      else { failed++; console.log(`push failed ${s.id.slice(0, 6)}: ${e.statusCode || ''} ${e.body || e.message}`); }
     }
   }
-  console.log(`[push] sent ${ok}, removed ${gone} expired, ${failed} failed`);
-
   nextState.sent = JSON.stringify(Object.fromEntries(Object.entries(sent).filter(([, t]) => t > Date.now() - 400 * 86400000)));
   await patch('meta/pushState', nextState);
   await patch('meta/push', { ...report, senderOk: true, senderNote: '',
     ...(ok ? { lastSent: Date.now(), lastSentWhat: [...what].join(', ').slice(0, 200) } : {}) });
+  return { ok: true, devices: subs.length, sent: ok, removed: gone, failed };
 }
-
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
-  main().catch(async e => {
-    console.error('[push] fatal:', e.message);
-    await patch('meta/push', { senderAt: Date.now(), senderOk: false, senderNote: 'Last run crashed: ' + String(e.message).slice(0, 150) }).catch(() => {});
-    process.exit(1);
-  });
-}
+export { deadlineEvent, dataEvent, answersPayload };

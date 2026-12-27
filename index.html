@@ -370,7 +370,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.19</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.20</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -5404,10 +5404,9 @@ addEventListener('appinstalled', () => { window.__bip = null; if (!IS_INSTALLED)
 // ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
 // Optional, asked once at first launch, switchable any time in Settings.
 // Web Push: the phone subscribes with the VAPID public key in meta/push, the
-// subscription and this device's choices land in push_subs/{hash}, and the
-// nightly GitHub job (scripts/notify.mjs) signs and sends. The private key
-// lives only in the repo's Actions secrets; the owner creates the pair on their
-// own phone in Owner tools, so it never passes through anyone else.
+// subscription and this device's choices land in push_subs/{hash}, and a
+// Cloudflare Worker (worker/push-worker.js) signs and sends once a day. The
+// private key exists only as that Worker's secret.
 const NF_KEY = 'ohp_notif_v1';
 const NF_DEFAULT = { asked: false, on: false, cats: { deadline: true, data: true, answers: true } };
 function nfLoad() {
@@ -5509,7 +5508,7 @@ async function paintNotifSettings() {
   else if (on) {
     status = 'On';
     const cfg = await pushCfg();
-    if (!cfg.publicKey) help = 'You\'re signed up. Notifications start once setup is finished in Owner tools.';
+    if (!cfg.publicKey) help = 'You\'re signed up. Notifications start once the sender is set up.';
   }
   $('#nfStatus').textContent = status; $('#nfHelp').textContent = help;
 }
@@ -5566,15 +5565,9 @@ function handleDeepLink() {
   openDetail(m[1]);
 }
 
-// ── owner: create the key pair on this phone ────────────────────────────────
-// The public half goes to meta/push for every device; the private half is
-// shown once, here, to paste into GitHub. It is not stored anywhere.
-async function vapidGenerate() {
-  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const raw = await crypto.subtle.exportKey('raw', kp.publicKey);      // 65 bytes, uncompressed
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  return { publicKey: bytesToB64u(raw), privateKey: jwk.d };
-}
+// ── owner: sender status ────────────────────────────────────────────────────
+// Sending lives in a Cloudflare Worker (worker/push-worker.js) holding the
+// private key as a Worker secret. It reports every daily run to meta/push.
 async function pushSubCount() {
   try {
     const url = 'https://firestore.googleapis.com/v1/projects/' + FB_CONFIG.projectId +
@@ -5585,49 +5578,20 @@ async function pushSubCount() {
     return Number((((j[0] || {}).result || {}).aggregateFields || {}).n?.integerValue || 0);
   } catch (e) { return null; }
 }
-const GH_SECRET_URL = 'https://github.com/Jeells96/ODFW/settings/secrets/actions/new';
-async function renderPushAdmin(fresh) {
+async function renderPushAdmin() {
   const el = $('#pushAdmin'); if (!el) return;
   if (!db) { el.textContent = 'Needs a connection.'; return; }
   const cfg = await pushCfg(true), n = await pushSubCount();
-  const devices = n === null ? '' : n + ' device' + (n === 1 ? '' : 's') + ' signed up.';
-  if (fresh) {
-    el.innerHTML =
-      '<p style="margin:0 0 10px;color:var(--text)">Keys created. One step left: put the private key in GitHub so the nightly job can send.</p>' +
-      '<ol class="steps">' +
-      '<li><span>Copy this key<br><textarea class="keybox" id="pkBox" rows="2" readonly>' + esc(fresh) + '</textarea>' +
-      '<button class="bmini" id="pkCopy" style="margin-top:6px">Copy key</button></span></li>' +
-      '<li><span><a href="' + GH_SECRET_URL + '" target="_blank" rel="noopener">Open GitHub\'s new-secret page</a> (sign in if asked)</span></li>' +
-      '<li><span>Name it <code>VAPID_PRIVATE_KEY</code>, paste the key, tap <strong>Add secret</strong></span></li></ol>' +
-      '<p class="help">The key isn\'t saved anywhere else. If you lose it before step 3, tap Start over.</p>' +
-      '<button class="bmini" id="pkRedo" style="margin-top:8px">Start over</button>';
-    $('#pkCopy').onclick = () => navigator.clipboard.writeText(fresh).then(() => toast('Key copied'), () => { $('#pkBox').select(); toast('Select the key and copy it', true); });
-  } else if (!cfg.publicKey) {
-    el.innerHTML = '<p style="margin:0 0 10px">Notifications need a key pair before anything can be sent. ' +
-      'Create it here; you\'ll paste one half into GitHub. ' + devices + '</p>' +
-      '<button class="btn primary" id="pkMake" style="width:100%">Create notification keys</button>';
-  } else {
-    const ok = cfg.senderOk === true;
-    el.innerHTML =
-      '<div class="statusline" style="color:' + (ok ? 'var(--good)' : 'var(--warn)') + '">' +
-      (ok ? 'Sending works.' : esc(cfg.senderNote || 'Waiting for the nightly job to confirm the GitHub secret.')) + '</div>' +
-      (devices ? '<div class="statusline">' + devices + '</div>' : '') +
-      (cfg.lastSent ? '<div class="statusline">Last sent ' + esc(new Date(cfg.lastSent).toLocaleDateString()) + ': ' + esc(cfg.lastSentWhat || '') + '</div>' : '') +
-      (cfg.senderAt ? '<div class="statusline">Nightly check ' + esc(aiAgo(cfg.senderAt)) + '</div>' : '') +
-      '<button class="bmini" id="pkRedo" style="margin-top:10px">Make new keys</button>';
-  }
-  const mk = $('#pkMake'), rd = $('#pkRedo');
-  const make = async () => {
-    try {
-      const k = await vapidGenerate();
-      await db.collection('meta').doc('push').set({ publicKey: k.publicKey, createdAt: Date.now(), senderOk: false,
-        senderNote: 'Waiting for the VAPID_PRIVATE_KEY secret in GitHub.' }, { merge: true });
-      _pushCfg = null;
-      renderPushAdmin(k.privateKey);
-    } catch (e) { toast('Couldn\'t create keys: ' + e.message, true); }
-  };
-  if (mk) mk.onclick = make;
-  if (rd) rd.onclick = () => confirm2('Make new keys? Every device re-subscribes automatically next time it opens, and you\'ll need to replace the GitHub secret.', make);
+  // The Worker runs daily; two missed days means it has stopped.
+  const stale = cfg.senderAt && Date.now() - cfg.senderAt > 50 * 3600000;
+  const ok = cfg.senderOk === true && !stale;
+  el.innerHTML =
+    '<div class="statusline" style="color:' + (ok ? 'var(--good)' : 'var(--warn)') + '">' +
+    (!cfg.publicKey ? 'Not set up.' : stale ? 'The daily sender hasn\'t checked in for ' + Math.round((Date.now() - cfg.senderAt) / 86400000) + ' days.'
+      : ok ? 'Sending works.' : esc(cfg.senderNote || 'Waiting for the first daily run.')) + '</div>' +
+    (n === null ? '' : '<div class="statusline">' + n + ' device' + (n === 1 ? '' : 's') + ' signed up</div>') +
+    (cfg.lastSent ? '<div class="statusline">Last sent ' + esc(new Date(cfg.lastSent).toLocaleDateString()) + ': ' + esc(cfg.lastSentWhat || '') + '</div>' : '') +
+    (cfg.senderAt ? '<div class="statusline">Last daily check ' + esc(aiAgo(cfg.senderAt)) + ' (runs about 7 a.m. Pacific)</div>' : '');
 }
 
 // ─── OFFLINE ──────────────────────────────────────────────────────────────────
