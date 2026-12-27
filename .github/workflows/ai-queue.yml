@@ -7,13 +7,19 @@ on:
     - cron: '30 12 * * *'
   workflow_dispatch: {}
 
+# actions:write is only for the keepalive step below.
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   drain:
     runs-on: ubuntu-latest
-    # Measured after the model-ladder fix: ~9s per item (7s pace + ~1-2s of
-    # flash-lite latency), so 250 items ≈ 38 min. The timeout must fit the cap
-    # or big queues die mid-drain with nothing written.
-    timeout-minutes: 55
+    # Measured on a real 250-item run: 247 answered in 47.2 min = 11.5s per item
+    # (7s pace + ~4.5s of grounded Gemini latency). A 55-minute limit left
+    # eight minutes of margin, so a slower night would be killed mid-drain.
+    # The cap, not the clock, should be what ends a run.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -25,3 +31,18 @@ jobs:
       # and the Gemini API.
       - name: Process queued AI questions
         run: node scripts/ai-queue.mjs --max 250
+
+      # GitHub switches off scheduled workflows in a public repo after 60 days
+      # without a commit. That silently killed both of these on 2026-11-16 —
+      # the app's data never needs a commit, so nothing ever reset the clock.
+      # Re-enabling through the API resets it, and runs every night whether or
+      # not the drain above succeeded.
+      - name: Keep the schedules from expiring
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for w in ai-queue.yml odfw-fetch.yml; do
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$w/enable" \
+              && echo "kept $w alive" || echo "could not re-enable $w"
+          done

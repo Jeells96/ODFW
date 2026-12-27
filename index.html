@@ -2768,7 +2768,7 @@ async function aiWriteRunLog(row) {
   // Action is a single writer once a day, so it does the trimming instead.
 }
 // The Action stamps startedAt before its first item and finishedAt at the end.
-// A run killed by the 55-minute workflow timeout writes no summary at all, so
+// A run killed by the workflow's time limit writes no summary at all, so
 // startedAt newer than finishedAt is the only evidence it began and died.
 let _aiPulse = null, _aiPulseAt = 0;
 async function aiPulse(force) {
@@ -2820,7 +2820,7 @@ function aiHealth(log, st, pending, pulse) {
   } else if (pulse && pulse.startedAt && pulse.startedAt > (pulse.finishedAt || 0) + 3600000
              && pulse.startedAt > now - 36 * 3600000) {
     cls = 'warn'; head = 'Last night\'s run started but never finished';
-    why = 'It began ' + aiAgo(pulse.startedAt) + ' and stopped without reporting — usually the 55-minute limit on the nightly job. Whatever it answered was still saved.';
+    why = 'It began ' + aiAgo(pulse.startedAt) + ' and stopped without reporting — usually the time limit on the nightly job. Whatever it answered was still saved.';
   } else if (staleH > 36) {
     cls = 'bad'; head = 'The nightly run has not reported in ' + Math.round(staleH / 24) + ' days';
     why = 'It should run every morning. Check the Action on GitHub — a repository with no activity for 60 days has its schedules disabled automatically.';

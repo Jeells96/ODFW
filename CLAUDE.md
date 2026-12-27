@@ -70,8 +70,14 @@ whatever is on `main` is what the family sees.
   dead key forever while the panel claimed it was "running on the next key".
 - **The nightly run reports through `ai_log`, not console.log.** The GitHub
   Actions log is invisible to the owner. One summary row per run, plus a
-  `meta/aiPulse` heartbeat so a run killed by the 55-minute timeout is
-  distinguishable from one that never fired. Only the Action prunes `ai_log` —
+  `meta/aiPulse` heartbeat so a run killed by the job timeout is
+  distinguishable from one that never fired. A real 250-item run takes ~47 min,
+  so the timeout is 75.
+- **GitHub disables scheduled workflows after 60 days without a commit** (public
+  repo). It killed both jobs on 2026-11-16 and nobody noticed for six weeks.
+  The nightly job re-enables both through the API every run to reset the
+  clock. If they still die, the AI panel's "has not reported in N days" verdict
+  is the alarm — re-enable with `gh api -X PUT .../actions/workflows/<file>/enable`. Only the Action prunes `ai_log` —
   a phone-side pruner would read 200 docs per drain pass and race other devices.
 - **The Gemini key is intentionally in the client.** Free tier, no billing
   attached — the owner's explicit choice. It is base64-wrapped only because
