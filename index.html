@@ -374,7 +374,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.23</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.24</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -1202,6 +1202,12 @@ const labelFor=k=>{ const d=allSpecialDefs().find(x=>x.k===k); return d?d.label:
 function specialTags(h){ return specialKeys(h).map(labelFor); }
 
 // All years (newest first) where this hunt has harvest results
+// "2024–25", or "2023, 2025" when the seasons aren't consecutive.
+function yrSpan(ys){
+  const a=[...ys].map(Number).sort((x,y)=>x-y);
+  const run=a.every((y,i)=>!i||y===a[i-1]+1);
+  return run ? `${a[0]}–${String(a[a.length-1]).slice(-2)}` : a.join(', ');
+}
 function harvestYears(h){
   return memo(_c.hyears, h, hh=>{
     const out=[];
@@ -1299,17 +1305,16 @@ function trendDataRaw(h) {
       hunters:hh.harvest?.hunters ?? null, harvested:hh.harvest?.totalHarvest ?? null,
       tags:hh.tags, apps:hh.residentApps} : null;
   }).filter(Boolean);
+  // The three most recent seasons the hunt was offered, newest first, each
+  // stated exactly. (It used to compare only the oldest and newest, skipping
+  // the seasons in between — "3 pts in 2022, 2 in 2026".)
   let sentence = '', dir = '';
-  const withPts = rows.filter(r => r.pts100 !== null);
-  if (withPts.length >= 2) {
-    const d = withPts[withPts.length-1].pts100 - withPts[0].pts100;
-    // The two endpoints, stated exactly. "Getting harder/easier" read as a
-    // claim about the years in between and about next year; the colour alone
-    // carries the direction.
-    const f = withPts[0], l = withPts[withPts.length-1];
-    sentence = d === 0 ? `Sure tag: ${f.pts100} pts in ${f.year} and ${l.year}`
-      : `Sure tag: ${f.pts100} pts in ${f.year}, ${l.pts100} in ${l.year}`;
-    dir = d > 0 ? 'harder' : d < 0 ? 'easier' : '';
+  const recent = rows.slice(-3).reverse();
+  if (recent.length >= 2) {
+    const v = r => r.pts100 === null ? 'none' : r.pts100;
+    sentence = 'Sure tag: ' + recent.map((r, k) => k === 0 ? `${v(r)}${r.pts100 === null ? '' : ' pts'} in ${r.year}` : `${v(r)} in ${r.year}`).join(', ');
+    const a = recent[recent.length - 1].pts100, b = recent[0].pts100;
+    if (a !== null && b !== null) dir = b > a ? 'harder' : b < a ? 'easier' : '';
   }
   return { rows, sentence, dir };
 }
@@ -3632,7 +3637,7 @@ function cardHTML(h){
   const bl=blendHarvest(h,3);
   const succ=bl?bl.succ:null;
   const lowRep=bl&&bl.repRate!==null&&bl.repRate<LOW_REPORT;
-  const succLbl=lowRep?'Few reported':(bl?(bl.n>1?`${bl.n}-yr success`:`${bl.years[0]} success`):'Success');
+  const succLbl=lowRep?'Few reported':(bl?(bl.n>1?`${yrSpan(bl.years)} success`:`${bl.years[0]} success`):'Success');
   const t=trendData(h);
   const od=oddsInfo(h,my);
   const moTxt = oddsTxt(od);
@@ -3860,7 +3865,7 @@ function openDetail(id, keepSel){
     const one = selYr!=='avg' ? hyrs.find(r=>r.year===selYr).hv : null;
     html+=`<div class="sec"><h3>How hunters did</h3>`;
     if(hyrs.length>1||selYr!=='avg'){
-      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">${blendHarvest(h,3).n}-yr avg</button>`+
+      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">${blendHarvest(h,3).n>1?yrSpan(blendHarvest(h,3).years):blendHarvest(h,3).years[0]} combined</button>`+
         hyrs.map(r=>`<button class="hsel ${selYr===r.year?'on':''}" data-hsel="${r.year}">${r.year}</button>`).join('')+`</div>`;
     }
     const succ = b?b.succ:one.successPct, hunters=b?b.hunters:one.hunters,
