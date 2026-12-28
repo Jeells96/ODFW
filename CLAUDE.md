@@ -85,6 +85,11 @@ whatever is on `main` is what the family sees.
   503, and only when EVERY model is out does `keyOffN` get stamped. Getting
   this wrong benches the family's only working key for a day it could still be
   answering — it happened twice while building this.
+- **Web search can vanish for months on a free key.** The 200 sourced
+  answers all arrived Sep 16–26 2026 (~20/day); from then on every grounded
+  call 429s on every model while plain calls still return 200, with no
+  QuotaFailure detail. Owner tools show "Last answer with sources" and warn
+  when it goes stale. A fresh key from a new Google project is the fix.
 - **Grounding refusal is per (key, model) and runtime-only** (`_aiGroundOut`).
   Never persist it as a per-key day-marker: gemini-2.5-flash grounds fine on
   the same key flash-lite refuses, and the sourced research is the point.

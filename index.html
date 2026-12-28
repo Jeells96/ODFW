@@ -374,7 +374,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.25</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.26</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -3050,7 +3050,10 @@ function aiCoverage(answers, counts) {
   const queued = counts ? Math.min(counts.pending, hidden + none) : 0;
   const waiting = Math.max(0, hidden + none - queued - failed);   // needs work, not in line yet
   needs.sort((a, b) => a.num.localeCompare(b.num, undefined, { numeric: true }));
-  return { hunts: hunts.size, questions: qs.length, total, shown, hidden, none, queued, failed, waiting, per, needs,
+  // When did web-sourced research last actually arrive? A key can lose web
+  // search for months while still answering plain requests; this is the tell.
+  const lastSrcAt = (answers || []).reduce((m, a) => aiSourced(a) ? Math.max(m, Number(a.at) || 0) : m, 0);
+  return { lastSrcAt, hunts: hunts.size, questions: qs.length, total, shown, hidden, none, queued, failed, waiting, per, needs,
            exact: !!counts, done: shown, todo: waiting, queueTotal: counts ? counts.total : null };
 }
 
@@ -3184,6 +3187,13 @@ function aiCoverageHtml(cov) {
     '<div class="statusline" style="font-size:.82rem;display:flex;gap:8px"><span style="flex:1">' + esc(p.label) + '</span>' +
     '<span style="color:var(--good)">' + fmt(p.shown) + ' done</span>' +
     ((p.hidden + p.none) ? '<span style="color:var(--warn)">' + fmt(p.hidden + p.none) + ' needed</span>' : '') + '</div>').join('') + '</div>';
+  if (cov.lastSrcAt) {
+    const days = Math.floor((Date.now() - cov.lastSrcAt) / 864e5);
+    const when = new Date(cov.lastSrcAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    out += days > 3 && (cov.hidden + cov.none) > 0
+      ? '<p class="plain" style="background:var(--warnbg);color:var(--warn);padding:10px 12px;border-radius:10px;font-size:.86rem;margin-top:10px">Last answer with sources: ' + when + ' (' + days + ' days ago). Gemini is refusing web search on these keys, so nothing new can be shown until it works again or a new key is added.</p>'
+      : '<p class="help" style="margin-top:8px">Last answer with sources: ' + when + '.</p>';
+  }
   if (cov.waiting > 0)
     out += '<button class="btn primary" id="aiFillGaps" style="width:100%;margin-top:10px">Ask the ' + fmt(cov.waiting) + ' still needed</button>';
   if (cov.needs.length) {
