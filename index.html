@@ -374,7 +374,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.22</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.23</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -1615,7 +1615,8 @@ function saveLocal() {
   // with no signal. Instead, drop the oldest seasons (which nobody browses) and
   // keep the newest ones cached. The cloud still holds everything.
   const write = years => localStorage.setItem(SK,
-    JSON.stringify({years:cleanYears(years), selectedYear:S.selectedYear, pendingYear:S.pendingYear, yearPinned:S.yearPinned}));
+    JSON.stringify({years:cleanYears(years), selectedYear:S.selectedYear, pendingYear:S.pendingYear, yearPinned:S.yearPinned,
+      snap:snapshot()}));  // fingerprint of EVERY season, so trimmed ones aren't "new" next launch
   try { write(S.years); return; } catch(e) { if(!isQuotaError(e)) return; }
 
   const keep = yList().slice(); // newest first — COPY: yList() hands back the memoised array
@@ -1638,7 +1639,7 @@ function isQuotaError(e){
 function loadLocal() {
   try {
     const d=JSON.parse(localStorage.getItem(SK)||'null'); if(!d) return false;
-    S.years=d.years||{}; invalidate();
+    S.years=d.years||{}; S.lastSnap=d.snap||null; invalidate();
     // Copies saved before yearPinned existed carry whatever year happened to
     // load first (usually the OLDEST — see init). Treat them as unpinned.
     S.yearPinned=d.yearPinned===true;
@@ -4364,7 +4365,14 @@ function showRefreshSheet(){
 function snapshot(){ const o={}; yList().forEach(y=>{ const yd=S.years[y]; o[y]=yd.hunts.length+':'+Object.values(yd.harvestData||{}).reduce((s,h)=>s+Object.keys(h||{}).length,0)+':'+Object.keys(yd.seasons||{}).length+':'+Object.keys(yd.choices||{}).length; }); return o; }
 function diffSnapshot(prev){
   const now=snapshot(); const changed=[];
-  for(const y of Object.keys(now)) if(prev[y]!==now[y]) changed.push(y);
+  // A season missing from the previous copy is only news if it's newer than
+  // anything seen before; an older one was just trimmed for space (copies saved
+  // before the fingerprint existed).
+  const newest=Object.keys(prev).sort().pop()||'';
+  for(const y of Object.keys(now)){
+    if(prev[y]===undefined){ if(y>newest) changed.push(y); }
+    else if(prev[y]!==now[y]) changed.push(y);
+  }
   return changed;
 }
 
@@ -5139,7 +5147,9 @@ function wire(){
 // ─── INIT ─────────────────────────────────────────────────────────────────────
 async function init(firstRun){
   if(firstRun){ loadLocal(); renderAll(); }
-  const before=snapshot();
+  // Seasons trimmed from the offline copy (storage is full) still count as
+  // seen: the saved fingerprint covers every season the cloud had last time.
+  const before=Object.assign({}, S.lastSnap||{}, snapshot());
   fbLoadPublicLand().then(()=>renderCards());
   setSyncNote('','Checking the cloud for new hunt data…');
   // Progressive: as each year's data arrives, drop it in and render — so a
