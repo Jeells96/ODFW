@@ -90,6 +90,9 @@ h1{font-family:var(--display);font-size:1.2rem;font-weight:600;margin:0;letter-s
 /* generic */
 .page{display:none;padding-top:12px}
 .page.active{display:block}
+/* Elk calls: the family's ElkCalls app, same site, filling the space between header and tab bar */
+.callsframe{position:fixed;left:0;right:0;top:var(--hdrH,60px);bottom:calc(55px + env(safe-area-inset-bottom));z-index:5;background:var(--bg)}
+.callsframe iframe{width:100%;height:100%;border:0;display:block}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px;overflow:hidden;box-shadow:var(--shadow)}
 .pbody{padding:14px 16px}
 .ptitle{font-family:var(--display);font-size:1.12rem;font-weight:600;margin:0 0 4px}
@@ -222,7 +225,7 @@ table.simple tr.hl td{background:var(--goodbg);color:var(--good);font-weight:600
 
 /* tab bar */
 .tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--bar);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);
-  border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
+  border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
 .tab{min-height:54px;background:none;border:none;font-size:.66rem;font-weight:600;color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
 .tab .i{width:24px;height:24px}
 .tab.on{color:var(--gold)}
@@ -313,6 +316,7 @@ html.installed #installGate{display:none}
   <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 3 1.1-6.1-4.5-4.2 6.1-.8z"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z"/></symbol>
+  <symbol id="i-call" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5.5c3-1.2 6-1 9 .8v13.5c-3-1.8-6-2-9-.8zM21 5.5c-3-1.2-6-1-9 .8v13.5c3-1.8 6-2 9-.8z"/></symbol>
   <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6.5l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.5v13M15 6.5v13"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.8L2.8 19.5h18.4zM12 10v4.3M12 16.9v.1"/></symbol>
@@ -370,7 +374,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.21</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.22</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -425,6 +429,7 @@ html.installed #installGate{display:none}
 </div>
 
 <!-- ═══ ADMIN (hidden) ═══ -->
+<div class="page" data-page="calls"><div class="callsframe" id="callsFrame"></div></div>
 <div class="page" data-page="synopsis">
   <div class="wrap">
     <div class="hselrow" style="margin-top:14px;margin-bottom:12px">
@@ -564,6 +569,7 @@ html.installed #installGate{display:none}
   <button class="tab" role="tab" aria-selected="false" data-tab="premium"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg>Premium</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="mylist"><svg class="i" aria-hidden="true"><use href="#i-bookmark"/></svg>My List</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="synopsis"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg>Regs</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="calls"><svg class="i" aria-hidden="true"><use href="#i-call"/></svg>Calls</button>
 </nav>
 
 <div class="sheet" id="filtSheet" role="dialog" aria-modal="true" aria-labelledby="filtTitle" aria-hidden="true">
@@ -4856,6 +4862,20 @@ function showPage(name){
   if(name==='admin') renderAdmin();
   if(name==='synopsis'){ if(window._synSub==='data') renderDataSources(); else renderSynopsis(); }
   window.scrollTo(0,0);
+  if(name==='calls') openCalls();
+}
+
+// Elk calls live in their own app on the same site. Loaded on first tap only,
+// then kept, so a call that's playing survives switching tabs.
+const CALLS_URL='https://jeells96.github.io/ElkCalls/index.html#calls';
+function openCalls(){
+  const box=$('#callsFrame'), hdr=document.querySelector('header');
+  if(hdr) document.documentElement.style.setProperty('--hdrH', Math.round(hdr.getBoundingClientRect().bottom)+'px');
+  if(!box.firstChild){
+    const f=document.createElement('iframe');
+    f.src=CALLS_URL; f.title='Elk calls'; f.allow='autoplay';
+    box.appendChild(f);
+  }
 }
 
 // ─── GLOBAL RENDER ────────────────────────────────────────────────────────────

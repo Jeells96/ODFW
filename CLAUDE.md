@@ -53,6 +53,9 @@ whatever is on `main` is what the family sees.
   `meta/pushState`, reports to `meta/push` (shown in Owner tools). Web Push
   encryption and VAPID signing are hand-written on WebCrypto because the
   web-push npm package doesn't run in Workers.
+- **Calls tab** embeds the owner's separate ElkCalls app
+  (`jeells96.github.io/ElkCalls/`, same origin) in an iframe, created on first
+  tap and kept so audio survives tab switches. Change that app in its own repo.
 - `scripts/scrape-synopsis.py` — pulls yellow-highlighted changes out of the
   Big Game Synopsis PDF.
 
