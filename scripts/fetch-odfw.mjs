@@ -676,8 +676,10 @@ async function main() {
     const res = await fetch(HARVEST_PAGE, { headers: UA });
     if (!res.ok) throw new Error(`page ${res.status}`);
     const reports = findHarvestReports(await res.text(), HARVEST_PAGE);
-    // only the two most recent years listed — older data rarely changes
-    const years = [...new Set(reports.map(r => r.year))].sort().reverse().slice(0, 2);
+    // Every season the app has draw data for (findHarvestReports already drops
+    // pre-2022). Only taking the newest two left 2022-23 cards with no harvest;
+    // files already loaded are skipped by name below, so this costs nothing.
+    const years = [...new Set(reports.map(r => r.year))].sort().reverse();
     const wanted = reports.filter(r => years.includes(r.year));
     console.log(`[harvest] found ${reports.length} link(s); processing years ${years.join(', ')}`);
     for (const r of wanted) {
