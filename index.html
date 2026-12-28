@@ -171,7 +171,7 @@ select{-webkit-appearance:none;appearance:none;padding-right:34px;background-ima
 .csize .i,.cseason .i,.cburn .i,.ctrend .i{color:inherit;opacity:.85;transform:translateY(.12em)}
 .detailbtn{display:flex;align-items:center;justify-content:flex-end;gap:4px;width:100%;min-height:40px;margin-top:6px;margin-bottom:-6px;padding:0;font-size:.85rem;font-weight:600;background:none;border:none;color:var(--gold)}
 .hselrow{display:flex;gap:2px;padding:2px;background:var(--card2);border-radius:var(--r);margin-bottom:10px;flex-wrap:wrap}
-.hsel{flex:1;min-height:40px;padding:4px 12px;font-size:.88rem;font-weight:600;background:none;border:none;border-radius:8px;color:var(--dim)}
+.hsel{white-space:nowrap;flex:1;min-height:40px;padding:4px 12px;font-size:.88rem;font-weight:600;background:none;border:none;border-radius:8px;color:var(--dim)}
 .hsel.on{background:var(--segon);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .aibar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--card2);margin-top:6px}
 .aibar>div{height:100%}
@@ -374,7 +374,7 @@ html.installed #installGate{display:none}
 </div>
 
 <header><div class="wrap"><div class="hrow">
-  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.24</span></div>
+  <div class="brand"><h1>Hunt Planner</h1><span class="hsub">Oregon deer &amp; elk</span> <span class="ver">v7.25</span></div>
   <button id="gearBtn" class="iconbtn" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </div></div></header>
 
@@ -558,7 +558,6 @@ html.installed #installGate{display:none}
 
 <footer>
   <div>Oregon Hunt Planner — data from public ODFW reports · <a href="https://myodfw.com" target="_blank" rel="noopener">myodfw.com</a></div>
-  <button class="linkbtn" id="adminLink2" style="font-size:.72rem;color:var(--dim)">Admin</button>
 </footer>
 
 <!-- tab bar -->
@@ -1260,7 +1259,11 @@ function blendHarvestRaw(h, maxN){
     const tk=keys.reduce((b,k)=>cnts[k]>=cnts[b]?k:b,keys[0]); // ties go to the larger class
     if(cnts[tk]>0) top={key:tk,label:classLabel(tk,h.species),pct:Math.round(cnts[tk]/den*100),cnt:cnts[tk],den};
   }
-  return {years:yrs.map(r=>r.year), n:yrs.length, succ, hunters, taken, days, shares, top, repN, tagN, repRate};
+  // Antlerless / damage hunts: the antler breakdown describes a handful of
+  // incidental bulls, so cards and details say how many were antlerless instead.
+  const antlerless=sum(hv=>hv.antlerless);
+  const mostlyCows = totT>0 && antlerless*2>totT;
+  return {years:yrs.map(r=>r.year), n:yrs.length, succ, hunters, taken, days, shares, top, repN, tagN, repRate, antlerless, totT, mostlyCows};
 }
 
 // Why "Suggested for me" ranked this hunt where it did. grade() quietly blends
@@ -1285,7 +1288,7 @@ function verdict(h) {
   const my = ptsFor(h), p = h.pts100, y = S.selectedYear;
   if (h.tags === 0) return { cls: 'v-no', text: `No tags in ${y}.` };
   if (h.allDrew) return { cls: 'v-yes', text: `Everyone who applied drew in ${y}.` };
-  if (my === null) return { cls: 'v-luck', text: p === null ? `No point level fully drew in ${y}.` : `Everyone with ${p}+ points drew in ${y}.` };
+  if (my === null) return { cls: 'v-luck', text: p === null ? `No point level fully drew in ${y}.` : `Everyone with ${p}+ point${p===1?'':'s'} drew in ${y}.` };
   if (p !== null && my >= p) return { cls: 'v-yes', text: `Everyone with your points drew in ${y}.` };
   const o = oddsInfo(h, my);
   const cls = o && o.pct >= 50 ? 'v-soon' : p === null ? 'v-luck' : 'v-no';
@@ -1312,7 +1315,7 @@ function trendDataRaw(h) {
   const recent = rows.slice(-3).reverse();
   if (recent.length >= 2) {
     const v = r => r.pts100 === null ? 'none' : r.pts100;
-    sentence = 'Sure tag: ' + recent.map((r, k) => k === 0 ? `${v(r)}${r.pts100 === null ? '' : ' pts'} in ${r.year}` : `${v(r)} in ${r.year}`).join(', ');
+    sentence = 'Sure tag: ' + recent.map((r, k) => k === 0 ? `${v(r)}${r.pts100 === null ? '' : r.pts100 === 1 ? ' pt' : ' pts'} in ${r.year}` : `${v(r)} in ${r.year}`).join(', ');
     const a = recent[recent.length - 1].pts100, b = recent[0].pts100;
     if (a !== null && b !== null) dir = b > a ? 'harder' : b < a ? 'easier' : '';
   }
@@ -1620,7 +1623,7 @@ function saveLocal() {
   // with no signal. Instead, drop the oldest seasons (which nobody browses) and
   // keep the newest ones cached. The cloud still holds everything.
   const write = years => localStorage.setItem(SK,
-    JSON.stringify({years:cleanYears(years), selectedYear:S.selectedYear, pendingYear:S.pendingYear, yearPinned:S.yearPinned,
+    JSON.stringify({fmt:2, years:packYears(cleanYears(years)), selectedYear:S.selectedYear, pendingYear:S.pendingYear, yearPinned:S.yearPinned,
       snap:snapshot()}));  // fingerprint of EVERY season, so trimmed ones aren't "new" next launch
   try { write(S.years); return; } catch(e) { if(!isQuotaError(e)) return; }
 
@@ -1644,7 +1647,11 @@ function isQuotaError(e){
 function loadLocal() {
   try {
     const d=JSON.parse(localStorage.getItem(SK)||'null'); if(!d) return false;
-    S.years=d.years||{}; S.lastSnap=d.snap||null; invalidate();
+    S.years=d.fmt===2?unpackYears(d.years||{}):(d.years||{}); S.lastSnap=d.snap||null;
+    // The packed copy leaves out the per-hunt harvest and derived values;
+    // applyHarvest rebuilds both exactly as a cloud load would.
+    Object.keys(S.years).forEach(y=>applyHarvest(y));
+    invalidate();
     // Copies saved before yearPinned existed carry whatever year happened to
     // load first (usually the OLDEST — see init). Treat them as unpinned.
     S.yearPinned=d.yearPinned===true;
@@ -2695,6 +2702,31 @@ function aiCleanHunts(year, hunts) {
 // not of the display patches. Without this, an audit choice would bake itself
 // into the cache and survive as if it were parsed from ODFW's own file — even
 // after the owner switched the resolution back to "Keep ours".
+// ── compact offline copy ──
+// Five seasons as plain JSON is ~6 MB in Safari's storage (UTF-16), over its
+// ~5 MB limit, so the oldest season was being dropped. Most of it was field
+// names on every per-point row, plus values the app recomputes on load anyway.
+// Rows become [points, apps, resApps, resDrawn, nrApps, nrDrawn].
+const PB_KEYS=['points','apps','resApps','resDrawn','nrApps','nrDrawn'];
+const DERIVED=['harvest','pts100','minPointsToDraw','resOdds','randomTags','randomPool','allDrew'];
+function packYears(years){
+  const out={};
+  for(const [y,yd] of Object.entries(years)){
+    if(!yd||!Array.isArray(yd.hunts)){ out[y]=yd; continue; }
+    out[y]=Object.assign({},yd,{hunts:yd.hunts.map(h=>{
+      const o={}; for(const k in h) if(!DERIVED.includes(k)) o[k]=h[k];
+      if(Array.isArray(h.pointBreakdown)) o.pointBreakdown=h.pointBreakdown.map(p=>PB_KEYS.map(k=>p[k]??0));
+      return o; })});
+  }
+  return out;
+}
+function unpackYears(years){
+  for(const yd of Object.values(years)){
+    if(!yd||!Array.isArray(yd.hunts)) continue;
+    yd.hunts.forEach(h=>{ if(Array.isArray(h.pointBreakdown)) h.pointBreakdown=h.pointBreakdown.map(r=>Array.isArray(r)?Object.fromEntries(PB_KEYS.map((k,i)=>[k,r[i]])):r); });
+  }
+  return years;
+}
 function cleanYears(years) {
   if (!_aiPristine.size) return years;
   const out = {};
@@ -2813,101 +2845,6 @@ function aiAnsweredHtml(answers) {
   return html;
 }
 
-// ── "Ask about these hunts": Q&A answered ONLY from this app's data ──────────
-// The context is built from the same in-memory state the cards render from —
-// so any audit resolutions the owner chose are already baked in. No search
-// tools, and the prompt forbids outside knowledge, so the model can only
-// restate what the app itself shows.
-function qaHuntFacts(h) {
-  const se = seasonOf(h), b = blendHarvest(h, 3), co = choiceOdds(h);
-  return {
-    hunt: h.huntNum, name: h.huntName, species: h.species, weapon: wLabel(h.weapon),
-    tagsIssued: h.tags, firstChoiceApplicants: h.residentApps,
-    overallDrawOddsPct: h.resOdds == null ? null : Math.round(h.resOdds),
-    pointsForSureTag: h.pts100 === null ? 'luck draw — points don\'t guarantee it' : h.pts100,
-    huntersWhoScoredPct: b ? b.succ : null,
-    typicalAnimalTaken: b && b.top ? b.top.label : null,
-    seasonDates: se ? se.s : null, bagLimit: se && se.b ? se.b : null,
-    specialNotes: se && se.n ? se.n : null,
-    secondChoiceOddsPct: co && co.left1 > 0 ? Math.round(co.o2) : (co ? 0 : null)
-  };
-}
-function qaContext(question) {
-  const q = question.toLowerCase();
-  const all = getH();
-  // hunts named by number...
-  const ids = new Set((question.match(/\b\d{3}[A-Za-z]?\d{0,2}\b|\b[A-Za-z]{2}\d{3}\b/g) || []).map(x => x.toUpperCase()));
-  // ...or by unit-name words (ignore short/common words)
-  const words = q.split(/[^a-z]+/).filter(w => w.length > 3);
-  const scored = all.map(h => {
-    let sc = 0;
-    if (ids.has(String(h.huntNum).toUpperCase())) sc += 100;
-    const name = h.huntName.toLowerCase();
-    for (const w of words) if (name.includes(w)) sc += 10;
-    if (q.includes('elk') && h.species === 'elk') sc += 1;
-    if (q.includes('deer') && h.species === 'deer') sc += 1;
-    return { h, sc };
-  }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
-  // matched hunts, or the current best suggestions if nothing matched
-  const picked = (scored.length ? scored.slice(0, 12).map(x => x.h)
-                                : sortHunts(applyFilters(all)).slice(0, 15));
-  return {
-    app: 'Oregon Hunt Planner — family app for Oregon controlled deer & elk hunt draw odds and harvest stats',
-    dataYear: S.selectedYear,
-    yearsOnFile: yList(),
-    familyPreferencePoints: { deer: P.deerPts, elk: P.elkPts },
-    totalHuntsInApp: all.length,
-    hunts: picked.map(qaHuntFacts)
-  };
-}
-async function qaAsk(question) {
-  await aiState(); // key/grounding day-marks feed the rotation
-  const prompt =
-    'You are the built-in help assistant of the Oregon Hunt Planner web app. Answer the family member\'s question ' +
-    'using ONLY the app data below — these are the exact numbers shown on the app\'s hunt cards. ' +
-    'Never use outside knowledge, never guess, and never contradict the data. If the data below cannot answer the ' +
-    'question, say the app doesn\'t have that information and suggest opening a hunt\'s card or asking the per-hunt AI. ' +
-    'Be concise and plain; hyphen bullets for lists; mention hunt numbers so they can find the cards.\n\n' +
-    'APP DATA:\n' + JSON.stringify(qaContext(question)) + '\n\nQUESTION: ' + question;
-  return aiGenerate(prompt, { search: false, maxTokens: AI_MAX_TOKENS, temperature: 0.1, state: _aiState });
-}
-function wireQa() {
-  const inp = $('#qaInput'), btn = $('#qaAsk'), out = $('#qaOut');
-  if (!inp || !btn) return;
-  let busy = false;
-  const go = async () => {
-    if (busy) return; // Enter must respect the in-flight guard too
-    const q = inp.value.trim();
-    if (!q) { toast('Type a question first', true); return; }
-    // This check has to happen BEFORE the guard flag goes up. Asking on a cold
-    // start (no cached season, Firestore still in flight) used to set busy and
-    // return without clearing it, so Ask stayed dead for the life of the page —
-    // silently, with only a full reload to recover. Not something anyone would
-    // think to do standing in a driveway on one bar.
-    if (!getH().length) { toast('Hunt data hasn\'t loaded yet', true); return; }
-    busy = true;
-    btn.disabled = true; btn.textContent = '…';
-    out.innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-top:10px"><div class="spin"></div><span class="help" style="margin:0">Reading the cards…</span></div>';
-    try {
-      const res = await qaAsk(q);
-      out.innerHTML = '<div style="margin-top:10px;padding:12px 14px;background:var(--card2);border:1px solid var(--gold);border-radius:12px;font-size:.92rem;line-height:1.55">' +
-        aiHtml(res.text) +
-        '</div>';
-    } catch (e) {
-      const msg = (e.quota || e.allKeys) && !e.daily ? 'The AI is rate-limited right now — try again in a minute.'
-        : e.quota || e.allKeys ? 'The free AI quota is used up for today — try again tomorrow.'
-        : e.network ? 'Can\'t reach the AI right now — check your connection.'
-        : e.transient ? 'The AI is busy — try again in a minute.'
-        : 'Something went wrong: ' + e.message;
-      out.innerHTML = '<p class="help" style="margin-top:10px;color:var(--warn)">' + esc(msg) + '</p>';
-    } finally {
-      btn.disabled = false; btn.textContent = 'Ask';
-      busy = false;
-    }
-  };
-  btn.onclick = go;
-  inp.onkeydown = e => { if (e.key === 'Enter') go(); };
-}
 
 // ── admin status card ────────────────────────────────────────────────────────
 // One queue item -> a human-readable row. Pure so it's testable.
@@ -3656,6 +3593,7 @@ function cardHTML(h){
     </div>
     ${(()=>{const b=bl;
       if(!b) return `<div class="csize dim">No harvest reports yet</div>`;
+      if(b.mostlyCows) return `<div class="csize">${ic('ruler')}<span>Antlerless: <strong>${fmt(b.antlerless)}</strong> of ${fmt(b.totT)} taken</span></div>`;
       return b.top
         ? `<div class="csize">${ic('ruler')}<span>Most common: <strong>${esc(b.top.label.toLowerCase())}</strong> · ${fmt(b.top.cnt)} of ${fmt(b.top.den)} ${sp==='elk'?'bulls':'bucks'}</span></div>`
         : `<div class="csize dim">${ic('ruler')}<span>Antler sizes not reported</span></div>`;})()}
@@ -3788,7 +3726,6 @@ function renderReqs(sec, h, key, items, offline){
   sec.innerHTML=`<h3>Requirements &amp; special rules</h3>
     ${auto.length||items.length?autoHtml+manHtml:'<p class="help">No special requirements on record for this hunt.</p>'}
     ${offline?'<p class="help">Couldn\'t reach the cloud — saved rules may be missing.</p>':''}
-    <p class="help" style="margin-top:10px">Always double-check the current Oregon Big Game Regulations and land-manager rules (Forest Service / BLM) before your hunt.</p>
     <button class="linkbtn" id="reqAddBtn" style="padding-left:0">+ Add a rule everyone should know</button>
     <div id="reqAddBox" style="display:none">
       <textarea id="reqText" placeholder="e.g. Eagle Cap Wilderness — certified weed-free feed required for stock; pack out all waste" style="width:100%;min-height:74px;font-size:1rem;font-family:inherit;background:var(--card2);color:var(--text);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px"></textarea>
@@ -3841,7 +3778,7 @@ function openDetail(id, keepSel){
     kv('Tags', fmt(h.tags))+
     kv('Resident applicants', fmt(h.residentApps))+
     kv('Drew (all residents)', h.resOdds!=null?fmtP(h.resOdds):'—')+
-    (my!==null ? kv('Drew at your '+my+' pts', oddsTxt(od)) : '')+
+    (my!==null ? kv('Drew at your '+my+(my===1?' pt':' pts'), oddsTxt(od)) : '')+
     kv('Sure-tag pts', h.pts100===null?'None':h.pts100)+
     kv('Drew at 0 pts', zeroPointTxt(h))+
     kv('Random-draw tags', h.allDrew?'—':h.randomTags>0?fmt(h.randomTags)+' for '+fmt(h.randomPool)+' people':'0')+
@@ -3865,7 +3802,7 @@ function openDetail(id, keepSel){
     const one = selYr!=='avg' ? hyrs.find(r=>r.year===selYr).hv : null;
     html+=`<div class="sec"><h3>How hunters did</h3>`;
     if(hyrs.length>1||selYr!=='avg'){
-      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">${blendHarvest(h,3).n>1?yrSpan(blendHarvest(h,3).years):blendHarvest(h,3).years[0]} combined</button>`+
+      html+=`<div class="hselrow"><button class="hsel ${selYr==='avg'?'on':''}" data-hsel="avg">${blendHarvest(h,3).n>1?yrSpan(blendHarvest(h,3).years):blendHarvest(h,3).years[0]}</button>`+
         hyrs.map(r=>`<button class="hsel ${selYr===r.year?'on':''}" data-hsel="${r.year}">${r.year}</button>`).join('')+`</div>`;
     }
     const succ = b?b.succ:one.successPct, hunters=b?b.hunters:one.hunters,
@@ -3914,10 +3851,15 @@ function openDetail(id, keepSel){
     } else if(one&&one.antlerValid&&one.totalBull>0){
       counts={}; CLASS_KEYS.forEach(k=>counts[k]=one[k]||0); denom=one.totalBull;
     }
+    const cowSrc=b||(one?{antlerless:one.antlerless||0,totT:one.totalHarvest||0}:null);
+    if(cowSrc&&cowSrc.totT>0&&cowSrc.antlerless*2>cowSrc.totT){
+      html+=`<p class="help" style="margin:14px 0 6px">Antlerless: ${fmt(cowSrc.antlerless)} of ${fmt(cowSrc.totT)} taken</p>`;
+      counts=null;
+    }
     if(counts&&denom>0){
       const keys=h.species==='elk'?CLASS_KEYS:CLASS_KEYS.slice(0,4);
       const mx=Math.max(...keys.map(k=>counts[k]));
-      html+=`<p class="help" style="margin:14px 0 6px">Antler class · ${fmt(denom)} ${h.species==='elk'?'bulls':'bucks'}</p>`;
+      html+=`<p class="help" style="margin:14px 0 6px">Antler class · ${fmt(denom)} ${h.species==='elk'?(denom===1?'bull':'bulls'):(denom===1?'buck':'bucks')}</p>`;
       keys.forEach(k=>{
         const c=counts[k], pct=denom>0?(c/denom*100):0;
         html+=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
@@ -3947,18 +3889,23 @@ function openDetail(id, keepSel){
     </tbody></table></div>`;
   }
 
-  const bd=[...h.pointBreakdown].sort((a,b)=>b.points-a.points);
+  // Levels nobody applied at are left out. The rate column uses the same
+  // rule as everywhere else: ODFW's rows count only the points pass, so with
+  // random-draw tags a partial level is a minimum and 0% means "random only";
+  // when every applicant drew, every level drew.
+  const bd=[...h.pointBreakdown].filter(p=>p.resApps>0).sort((a,b)=>b.points-a.points);
   if(bd.length){
-    html+=`<div class="sec"><h3>Draw results by point level</h3>
-      <p class="help" style="margin-bottom:8px">What happened to Oregon residents at each point level in the ${S.selectedYear} drawing. Green rows: everyone at that level drew a tag.</p>
-      <table class="simple"><thead><tr><th>Points held</th><th>Applied</th><th>Drew a tag</th><th>Odds</th></tr></thead><tbody>
+    const rnd=h.randomTags>0;
+    html+=`<div class="sec"><h3>${S.selectedYear} draw by points</h3>
+      <table class="simple"><thead><tr><th>Points</th><th>Applied</th><th>${h.allDrew?'Drew':'Drew by points'}</th><th>Rate</th></tr></thead><tbody>
       ${bd.map(p=>{
-        const pct=p.resApps>0?(p.resDrawn/p.resApps)*100:0;
-        const full=p.resApps>0&&p.resDrawn>=p.resApps;
+        const pct=(p.resDrawn/p.resApps)*100;
+        const full=h.allDrew||p.resDrawn>=p.resApps;
+        const rate=full?'100%':pct===0?(rnd?'Random only':'0%'):(rnd?'≥':'')+(pct<1?'<1%':fmtP(pct));
         const mine=my!==null&&p.points===my?' style="outline:2px solid var(--gold)"':'';
-        return `<tr ${full?'class="hl"':''}${mine}><td>${p.points}${my!==null&&p.points===my?' ← you':''}</td><td>${fmt(p.resApps)}</td><td>${fmt(p.resDrawn)}</td><td>${fmtP(pct)}</td></tr>`;
+        return `<tr ${full?'class="hl"':''}${mine}><td>${p.points}${my!==null&&p.points===my?' ← you':''}</td><td>${fmt(p.resApps)}</td><td>${fmt(h.allDrew?p.resApps:p.resDrawn)}</td><td>${rate}</td></tr>`;
       }).join('')}
-      </tbody></table></div>`;
+      </tbody></table>${rnd&&!h.allDrew?`<p class="help" style="margin-top:6px">Plus ${fmt(h.randomTags)} random-draw tag${h.randomTags===1?'':'s'}, which ODFW doesn't break down by points.</p>`:''}</div>`;
   }
 
   const ub=unitBoundaryFor(h);
@@ -3966,7 +3913,6 @@ function openDetail(id, keepSel){
     const bid='ubdesc'+Math.random().toString(36).slice(2,8);
     html+=`<div class="sec"><h3>${isHerdArea(h)?'Hunt area':'Unit'} at a glance</h3>
       <div class="kvg"><div class="kv"><div class="k">Public land</div><div class="v" style="color:${ub.pct>=50?'var(--good)':ub.pct>=25?'var(--gold)':'var(--warn)'}">${ub.pct}%</div></div></div>
-      <p class="help" style="margin-bottom:6px">${ub.pct<20?'Mostly private — access depends on permission or the highlighted-hunt landowner note above.':ub.pct>=70?'Mostly public ground.':'Mixed public/private — check the boundary for where each is.'}</p>
       <button class="linkbtn" id="${bid}-btn" style="font-size:.85rem">Show official boundary description ▾</button>
       <p class="plain" id="${bid}" style="display:none;font-size:.85rem;margin-top:8px;line-height:1.6">${esc(ub.desc)}</p>
     </div>`;
@@ -4561,8 +4507,7 @@ async function renderSynopsis(){
   const s = await fetchSynopsis();
   const hubLink = `<a class="srcbtn" href="https://www.eregulations.com/oregon/hunting" target="_blank" rel="noopener">All Oregon hunting regulations ↗</a>`;
   if(!s){
-    box.innerHTML = `<a class="srcbtn" style="margin-bottom:8px" href="https://www.eregulations.com/assets/docs/resources/OR/26ORHD_LR3.pdf" target="_blank" rel="noopener">Open the 2026 Big Game Synopsis (PDF) ↗</a>${hubLink}
-      <p class="help" style="margin-top:12px">Automatic change detection hasn't run yet — it happens on the next data update, and again whenever ODFW publishes a new edition.</p>`;
+    box.innerHTML = `<a class="srcbtn" style="margin-bottom:8px" href="https://www.eregulations.com/assets/docs/resources/OR/26ORHD_LR3.pdf" target="_blank" rel="noopener">Open the 2026 Big Game Synopsis (PDF) ↗</a>${hubLink}`;
     return;
   }
   const yr = s.year && s.year > 2000 ? s.year : '';

@@ -65,8 +65,12 @@ whatever is on `main` is what the family sees.
   friends are memoised behind `invalidate()`. Anything that mutates `S.years`,
   `P`, or the stored tag definitions must call it — `saveLocal()` and
   `savePrefs()` already do.
-- **localStorage is near its limit.** Four seasons is ~5 MB against a ~5 MB
-  quota; `saveLocal()` trims the oldest seasons rather than failing silently.
+- **localStorage is near its limit.** Safari counts UTF-16, ~5 MB. The
+  offline copy is packed (`packYears`: per-point rows as arrays, no per-hunt
+  harvest or derived values, which `applyHarvest` rebuilds on load): five
+  seasons ~2.8 MB. `saveLocal()` still trims the oldest season if it must, and
+  stores a `snap` fingerprint of every season so a trimmed one isn't announced
+  as "new data" next launch.
 - **Gemini model choice is the whole ballgame on the free tier.** `AI_MODELS`
   is a ladder tried in order, dropping to the next on 503/404. Measured live:
   `gemini-flash-latest` returned 503 "experiencing high demand" on essentially
